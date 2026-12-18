@@ -42,12 +42,26 @@ const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); c
 
 const page = ctx.pages()[0] ?? await ctx.newPage();
 {
-  // Fresh install = Arabic interface. Check that, then switch to English for the English-text checks.
+  // Fresh install: languages come from the browser's (this test browser only lists English, so: English
+  // interface, studying Spanish translated into English). Then the checks below use the long-standing
+  // defaults (English studied, Arabic translation) with an English interface.
   const p0 = await ctx.newPage();
   await p0.goto('chrome-extension://nfedjngmdjdfgidipjgnfbhojffiianl/popup.html');
   await p0.waitForSelector('main');
-  const fresh = await p0.evaluate(() => ({ dir: document.documentElement.dir, text: document.body.innerText }));
-  check('fresh install: the interface is Arabic, right-to-left', fresh.dir === 'rtl' && fresh.text.includes('مفرداتي'), fresh.dir);
+  let fresh = null;
+  for (let i = 0; i < 20 && !fresh?.settings; i++) {
+    fresh = await p0.evaluate(async () => ({ settings: (await chrome.storage.local.get('settings')).settings, langs: [chrome.i18n.getUILanguage(), ...await chrome.i18n.getAcceptLanguages()] }));
+    if (!fresh.settings) await p0.waitForTimeout(250);
+  }
+  const fs = fresh?.settings ?? {};
+  const englishOnly = (fresh?.langs ?? []).every((l) => /^en\b/i.test(l));
+  check('fresh install: languages come from the browser', englishOnly
+    ? fs.uiLanguage === 'en' && fs.studyLanguage === 'es' && fs.translationLanguage === 'en'
+    : !!fs.translationLanguage, `${fresh?.langs?.join(',')} → ui ${fs.uiLanguage}, ${fs.studyLanguage} → ${fs.translationLanguage}`);
+  await p0.reload();
+  await p0.waitForSelector('main');
+  const shownLangs = await p0.$$eval('select', (els) => els.map((e) => e.value));
+  check('fresh install: the popup shows those languages', shownLangs[0] === fs.studyLanguage && shownLangs[1] === fs.translationLanguage, shownLangs.join(' → '));
   await p0.evaluate(() => chrome.storage.local.set({ settings: { uiLanguage: 'en' } }));
   await p0.close();
 }
@@ -282,7 +296,8 @@ async function testVideo(id, i) {
 const TEST_KEY = 'AIzaTEST-not-a-real-key-1234';
 const googleCalls = [];
 let googleMode = 'ok'; // 'ok' | 'api-disabled'
-function arFor(q) {
+function arFor(q, tl = 'ar') {
+  if (tl && tl !== 'ar') return `[${tl}] ${q}`; // other translation languages: marked with their code
   const m = /^Test line (\d+): learning English with Kalima\.$/.exec(q);
   if (m) return `السطر التجريبي ${m[1]}: تعلّم الإنجليزية مع كلمة.`;
   if (q === 'Good morning! How are you today?') return 'صباح الخير! كيف حالك اليوم؟';
@@ -298,7 +313,7 @@ await ctx.route('https://translation.googleapis.com/**', async (route) => {
   if (req.headers()['x-goog-api-key'] !== TEST_KEY) {
     return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { code: 400, message: 'API key not valid. Please pass a valid API key.', details: [{ reason: 'API_KEY_INVALID' }] } }) });
   }
-  return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { translations: body.q.map((q) => ({ translatedText: arFor(q) })) } }) });
+  return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { translations: body.q.map((q) => ({ translatedText: arFor(q, body.target) })) } }) });
 });
 
 // Free Google Translate address, mocked the same way (no real requests in tests).
@@ -307,7 +322,7 @@ await ctx.route('https://translate.googleapis.com/**', async (route) => {
   const req = route.request();
   const q = new URLSearchParams(req.postData() ?? '').getAll('q');
   freeCalls.push({ url: req.url(), headers: req.headers(), q });
-  return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(q.map(arFor)) });
+  return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(q.map((x) => arFor(x, new URL(req.url()).searchParams.get('tl')))) });
 });
 
 const lines = () => page.evaluate(() => {
@@ -590,6 +605,36 @@ async function testLanguages(id) {
   const enText = await waitForText(30000);
   check('switching back to English restores English subtitles', back === 'en' && !!enText.text && enText.words > 0, JSON.stringify(enText));
   await page.screenshot({ path: join(shots, 'study-language-back-to-en.png') });
+
+  // 4. Translation language: English subtitles translated into French, then Hebrew (right to left).
+  const setTo = (to) => settingsPage.evaluate(async (to) => {
+    const cur = (await chrome.storage.local.get('settings')).settings ?? {};
+    await chrome.storage.local.set({ settings: { ...cur, studyLanguage: 'en', translationLanguage: to } });
+  }, to);
+  for (const [to, google, dir] of [['fr', 'fr', 'ltr'], ['he', 'iw', 'rtl']]) {
+    const fb = freeCalls.length, cb = googleCalls.length;
+    await setTo(to);
+    const tl = await waitFor(async () => { const l = await lines(); return l.ar?.startsWith(`[${google}] `) ? l : null; }, 30000);
+    const targets = [...freeCalls.slice(fb).map((c) => new URL(c.url).searchParams.get('tl')), ...googleCalls.slice(cb).map((c) => c.body.target)];
+    check(`translation into ${to}: the line is in ${to} (${dir})`, !!tl && tl.arLang === to && tl.arDir === dir && targets.length > 0 && targets.every((x) => x === google),
+      `${tl?.ar} · lang=${tl?.arLang} dir=${tl?.arDir} · sent tl=${[...new Set(targets)].join(',')}`);
+  }
+  await page.screenshot({ path: join(shots, 'translation-language-he.png') });
+  // The popup: choosing the studied language as translation language swaps the two.
+  await settingsPage.reload();
+  await settingsPage.waitForSelector('select[aria-describedby="translate-hint"]');
+  await settingsPage.selectOption('select[aria-describedby="translate-hint"]', 'en');
+  const swapped = await waitFor(async () => {
+    const s = (await settingsPage.evaluate(() => chrome.storage.local.get('settings'))).settings;
+    return s.translationLanguage === 'en' ? s : null;
+  }, 5000);
+  check('popup: translating into the studied language swaps the two', swapped?.studyLanguage === 'he' && swapped?.translationLanguage === 'en', `${swapped?.studyLanguage} → ${swapped?.translationLanguage}`);
+  await settingsPage.evaluate(async () => {
+    const cur = (await chrome.storage.local.get('settings')).settings ?? {};
+    await chrome.storage.local.set({ settings: { ...cur, studyLanguage: 'en', translationLanguage: 'ar' } });
+  });
+  const restored = await waitFor(async () => { const l = await lines(); return l.ar && /[\u0600-\u06FF]/.test(l.ar) && l.arDir === 'rtl' ? l : null; }, 30000);
+  check('back to Arabic translation', !!restored, JSON.stringify(restored));
   // Leave the vocabulary as the later checks expect it (English words only).
   await settingsPage.evaluate((k) => chrome.runtime.sendMessage({ type: 'kalima:removeWord', word: k }), key);
   await settingsPage.close();
@@ -825,7 +870,7 @@ async function testReview() {
   console.log(`   answer → next card: ${answerMs} ms`);
   const c2 = await card();
   check('next card follows priority (frequent new word next)', c2.word === 'bravo' && c2.tags.includes('New') && c2.ar === null, JSON.stringify(c2));
-  await d.click('button:has-text("Show Arabic")'); await d.waitForTimeout(300);
+  await d.click('button:has-text("Show translation")'); await d.waitForTimeout(300);
   await d.click('button.answer.remembered'); await d.waitForTimeout(300);
   const c3 = await card();
   await d.keyboard.press('Space'); await d.waitForTimeout(300);

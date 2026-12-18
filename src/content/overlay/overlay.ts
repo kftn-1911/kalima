@@ -6,7 +6,7 @@
 import type { Settings } from '../../shared/settings';
 import type { WordStatus } from '../../shared/vocab';
 import { tokenize } from '../tokenize';
-import type { StudyLang } from '../../shared/languages';
+import { dirOf, type LangCode, type StudyLang } from '../../shared/languages';
 import { OVERLAY_CSS } from './styles';
 import { WordCard, type CardActions } from './word-card';
 import { dir, getLang, t } from '../../shared/i18n';
@@ -51,6 +51,7 @@ export class SubtitleOverlay {
   private statuses: Record<string, WordStatus> = {};
   /** Language of the top (original) subtitle line. */
   private lang: StudyLang = 'en';
+  private to: LangCode = 'ar';
   private card: WordCard;
   private hoverTimer = 0;
   private closeTimer = 0;
@@ -138,12 +139,17 @@ export class SubtitleOverlay {
     if (st) span.classList.add(`s-${st}`);
   }
 
-  /** Language of the original subtitles: how lines are split into words, and the line's lang attribute. */
-  setLanguage(lang: StudyLang) {
+  /**
+   * Language of the original subtitles (how lines are split into words; the line's lang and direction)
+   * and the language they are translated into (the translation line's lang and direction).
+   */
+  setLanguage(lang: StudyLang, to: LangCode = this.to) {
+    this.to = to;
+    this.card.setLanguage(lang, to);
     if (lang === this.lang) return;
     this.lang = lang;
     this.enLine.lang = lang;
-    this.card.setLanguage(lang);
+    this.enLine.dir = dirOf(lang);
     const text = this.currentText;
     this.currentText = null;
     this.setEnglish(text);
@@ -173,7 +179,7 @@ export class SubtitleOverlay {
     this.enLine.replaceChildren(frag);
   }
 
-  /** Arabic line: translated text (RTL), a quiet placeholder while loading, or an error notice. */
+  /** Translation line: translated text, a quiet placeholder while loading, or an error notice. */
   setArabic(view: ArabicView) {
     const state = JSON.stringify(view);
     if (state === this.arState) return;
@@ -183,12 +189,12 @@ export class SubtitleOverlay {
     line.removeAttribute('title');
     if (!view) { line.textContent = ''; return; }
     if (view.kind === 'text') {
-      line.lang = 'ar';
-      line.dir = 'rtl';
+      line.lang = this.to;
+      line.dir = dirOf(this.to);
       line.textContent = view.text;
     } else if (view.kind === 'pending') {
-      line.lang = 'ar';
-      line.dir = 'rtl';
+      line.lang = this.to;
+      line.dir = dirOf(this.to);
       line.classList.add('pending');
       line.textContent = '…';
     } else {

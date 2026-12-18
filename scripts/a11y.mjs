@@ -52,13 +52,18 @@ try {
   });
   const fixture = {
     format: 'kalima-vocabulary', version: 2, exportedAt: new Date().toISOString(),
-    words: [w('reading', 'قراءة'), w('known', 'معروف', { status: 'known' }), w('due', 'مستحق', { srs: { ease: 2.5, interval: 1, reps: 1, lapses: 1, due: now - DAY, lastReviewedAt: now - 2 * DAY } })],
+    words: [w('reading', 'قراءة'), w('known', 'معروف', { status: 'known' }),
+      // A French word translated into Hebrew, so the language switcher and right-to-left translations show up.
+      w('pain', 'לחם', { id: 'fr:pain', lang: 'fr', translationLang: 'he' }), w('due', 'مستحق', { srs: { ease: 2.5, interval: 1, reps: 1, lapses: 1, due: now - DAY, lastReviewedAt: now - 2 * DAY } })],
     reviews: [{ wordId: 'due', at: now - 2 * DAY, result: 'forgot', interval: 1, ease: 2.3 }, { wordId: 'due', at: now - DAY / 2, result: 'remembered', interval: 1, ease: 2.3 }],
   };
   const fixturePath = join(profile, 'fixture.json');
   await writeFile(fixturePath, JSON.stringify(fixture));
 
   const page = await ctx.newPage();
+  // Fixed languages, whatever the test browser's own languages are: Arabic interface, English studied.
+  await page.goto(`${EXT}/popup.html`);
+  await page.evaluate(() => chrome.storage.local.set({ settings: { uiLanguage: 'ar', studyLanguage: 'en', translationLanguage: 'ar' } }));
   await audit('Settings page', page, async (p) => { await p.goto(`${EXT}/options.html`); await p.waitForSelector('main'); });
   await audit('Popup', page, async (p) => { await p.goto(`${EXT}/popup.html`); await p.waitForSelector('main'); });
   await audit('Vocabulary (empty)', page, async (p) => { await p.goto(`${EXT}/dashboard.html`); await p.waitForSelector('.empty'); });

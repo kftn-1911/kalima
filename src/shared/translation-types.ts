@@ -26,7 +26,7 @@ export type TranslateResult =
   | { ok: false; error: TranslationErrorInfo };
 
 export type BackgroundRequest =
-  | { type: 'kalima:translate'; texts: string[]; /** language of the texts (StudyLang); English when absent */ from?: string }
+  | { type: 'kalima:translate'; texts: string[]; /** language of the texts (StudyLang); English when absent */ from?: string; /** language to translate into; the saved setting when absent */ to?: string }
   /** Tests a key without saving it (and without using the cache). */
   | { type: 'kalima:testKey'; key: string }
   | { type: 'kalima:saveKey'; key: string }
@@ -36,8 +36,8 @@ export type BackgroundRequest =
   | { type: 'kalima:setTranslationMode'; mode: TranslationMode }
   | { type: 'kalima:openOptions' }
   // ---- vocabulary & dictionary (Phase 3)
-  /** Word card: Arabic translation of a single word + its saved record, if any. */
-  | { type: 'kalima:lookupWord'; word: string; lang?: string; /** count as a lookup (click, not hover) */ count?: boolean }
+  /** Word card: translation of a single word + its saved record, if any. */
+  | { type: 'kalima:lookupWord'; word: string; lang?: string; to?: string; /** count as a lookup (click, not hover) */ count?: boolean }
   | { type: 'kalima:saveWord'; input: SaveWordInput }
   | { type: 'kalima:setWordStatus'; ids: string[]; status: WordStatus }
   /** Word card: remove a word from the vocabulary (returns the removed record, for undo). */

@@ -1,5 +1,5 @@
 {
-  "extName": { "message": "Kalima — Learn English on YouTube" },
-  "extDescription": { "message": "Dual English/Arabic subtitles on YouTube, a private local vocabulary, and spaced-repetition review." },
+  "extName": { "message": "Kalima — Learn languages on YouTube" },
+  "extDescription": { "message": "Dual subtitles on YouTube in the language you learn and your own language, a private local vocabulary, and spaced-repetition review." },
   "actionTitle": { "message": "Kalima" }
 }

@@ -6,7 +6,7 @@
 import { dbDeleteMany, dbGet, dbGetAll, dbPutRecords, dbUpdateRecords, openDb, promisify, STORES } from './db';
 import { sanitizeSrs, type ReviewResult, type SrsState } from './srs';
 import { t } from './i18n';
-import { isStudyLang, langOfId, wordKey, type StudyLang } from './languages';
+import { DEFAULT_TRANSLATION_LANG, isStudyLang, langOfId, wordKey, type LangCode, type StudyLang } from './languages';
 
 export type WordStatus = 'learning' | 'known' | 'ignored';
 export const WORD_STATUSES: WordStatus[] = ['learning', 'known', 'ignored'];
@@ -15,7 +15,7 @@ export const statusLabel = (s: WordStatus) => t().status[s];
 
 export interface WordContext {
   sentence: string;
-  /** Arabic translation of the sentence, when it was available. */
+  /** Translation of the sentence, when it was available (in the word's translation language). */
   sentenceAr?: string;
   videoId: string;
   videoTitle: string;
@@ -34,8 +34,10 @@ export interface VocabWord {
   lang?: StudyLang;
   /** The word as first saved (e.g. "Tuesday"). */
   word: string;
-  /** Arabic translation (Google Translate, editable). */
+  /** Translation (Google Translate, editable), in translationLang. */
   translation: string;
+  /** Language of `translation` and of the contexts' sentence translations. Absent = Arabic (older words). */
+  translationLang?: LangCode;
   status: WordStatus;
   /** Where you met the word, newest first, at most MAX_CONTEXTS. */
   contexts: WordContext[];
@@ -104,9 +106,16 @@ export interface SaveWordInput {
   /** Language of the word; English when absent. */
   lang?: StudyLang;
   translation: string;
+  /** Language of the translation; Arabic when absent. */
+  translationLang?: LangCode;
   status: WordStatus;
   context?: Omit<WordContext, 'addedAt'>;
 }
+
+/** Language a word's translation is in (Arabic for words saved before this was recorded). */
+export const translationLang = (w: Pick<VocabWord, 'translationLang'>): LangCode => w.translationLang ?? DEFAULT_TRANSLATION_LANG;
+/** The stored form of a translation language: absent for Arabic, as on older words. */
+const langField = (l: LangCode | undefined): Partial<VocabWord> => ({ translationLang: l && l !== DEFAULT_TRANSLATION_LANG ? l : undefined });
 
 /** Creates the word, or updates status / adds the new context if it is already saved. */
 export async function saveWord(input: SaveWordInput, now = Date.now()): Promise<VocabWord> {
@@ -119,7 +128,8 @@ export async function saveWord(input: SaveWordInput, now = Date.now()): Promise<
       return {
         ...cur,
         status: input.status,
-        translation: cur.translation || input.translation,
+        // An empty translation is filled in, together with the language it is in.
+        ...(cur.translation ? {} : { translation: input.translation, ...langField(input.translationLang) }),
         contexts: ctx ? addContext(cur.contexts, ctx) : cur.contexts,
         updatedAt: now,
       };
@@ -127,6 +137,7 @@ export async function saveWord(input: SaveWordInput, now = Date.now()): Promise<
     return {
       id,
       ...(lang !== 'en' ? { lang } : {}),
+      ...(input.translationLang && input.translationLang !== DEFAULT_TRANSLATION_LANG ? { translationLang: input.translationLang } : {}),
       word: input.word.trim(),
       translation: input.translation.trim(),
       status: input.status,
@@ -240,6 +251,7 @@ export function sanitizeWord(raw: unknown): VocabWord | null {
   return {
     id, word, status, contexts,
     ...(lang !== 'en' ? { lang } : {}),
+    ...(isStudyLang(r.translationLang) && r.translationLang !== DEFAULT_TRANSLATION_LANG ? { translationLang: r.translationLang } : {}),
     translation: str(r.translation, 500).trim(),
     addedAt,
     updatedAt: num(r.updatedAt, addedAt),
@@ -303,7 +315,7 @@ export async function importWords(words: VocabWord[]): Promise<{ added: number; 
   return { added, merged };
 }
 
-/** Spreadsheet-friendly export (UTF-8 with BOM so Excel shows Arabic correctly). */
+/** Spreadsheet-friendly export (UTF-8 with BOM so Excel shows every script correctly). */
 export function toCsv(words: VocabWord[]): string {
   const esc = (v: string | number) => {
     const s = String(v);
@@ -311,11 +323,11 @@ export function toCsv(words: VocabWord[]): string {
     const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
     return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
-  const header = ['word', 'arabic', 'status', 'context', 'video', 'url', 'added', 'encounters', 'language'];
+  const header = ['word', 'translation', 'status', 'context', 'video', 'url', 'added', 'encounters', 'language', 'translation_language'];
   const rows = words.map((w) => {
     const c = w.contexts[0];
     return [w.word, w.translation, statusLabel(w.status), c?.sentence ?? '', c?.videoTitle ?? '', c ? contextUrl(c) : '',
-      new Date(w.addedAt).toISOString().slice(0, 10), w.encounters, w.lang ?? 'en'].map(esc).join(',');
+      new Date(w.addedAt).toISOString().slice(0, 10), w.encounters, w.lang ?? 'en', translationLang(w)].map(esc).join(',');
   });
   return '﻿' + [header.join(','), ...rows].join('\r\n');
 }

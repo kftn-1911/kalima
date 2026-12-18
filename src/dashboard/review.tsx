@@ -1,5 +1,5 @@
 /**
- * Review session (one language at a time): the word first → reveal Arabic → Remembered / Forgot.
+ * Review session (one language at a time): the word first → reveal the translation → Remembered / Forgot.
  * Forgotten words come back later in the same session until you remember them.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -12,7 +12,7 @@ import { contextUrl, getAllWords, setStatus, statusLabel, type VocabWord } from 
 import { fmtNum, isRtl, t } from '../shared/i18n';
 import type { StudyLang } from '../shared/languages';
 import { formatTime } from './model';
-import { Highlighted, isTyping, SpeakButton } from './ui';
+import { Highlighted, isTyping, SpeakButton, studyAttrs, trAttrs } from './ui';
 
 interface Plan { due: number; fresh: number; queue: VocabWord[]; newDoneToday: number; newWaiting: number; dueTomorrow: number }
 
@@ -203,10 +203,10 @@ function Session({ queue: initial, prefs, lang, onDone, onExit, onChanged }: {
           {isNewWord ? <span className="tag new">{R.tagNew}</span> : word.srs!.lapses > 0 && <span className="tag lapse">{R.tagForgotten(word.srs!.lapses)}</span>}
           {word.encounters > 0 && <span className="tag">{R.tagSeen(word.encounters)}</span>}
         </div>
-        <div className="flash-word" dir="ltr" lang={lang}>{word.word}<SpeakButton text={word.word} lang={lang} big /></div>
+        <div className="flash-word" {...studyAttrs(lang)}>{word.word}<SpeakButton text={word.word} lang={lang} big /></div>
         {ctx && (
           <div className="flash-ctx">
-            <div className="ctx-en" dir="ltr" lang={lang}><Highlighted sentence={ctx.sentence} wordId={word.id} lang={lang} /></div>
+            <div className="ctx-en" {...studyAttrs(lang)}><Highlighted sentence={ctx.sentence} wordId={word.id} lang={lang} /></div>
             <a className="ctx-video" href={contextUrl(ctx)} target="_blank" rel="noreferrer" dir="auto">▶ {ctx.videoTitle || ctx.videoId} · {formatTime(ctx.timeSec)}</a>
           </div>
         )}
@@ -216,8 +216,8 @@ function Session({ queue: initial, prefs, lang, onDone, onExit, onChanged }: {
         ) : (
           <>
             <div className="flash-answer">
-              <div className="flash-ar" dir="rtl" lang="ar">{word.translation || '—'}</div>
-              {ctx?.sentenceAr && <div className="ctx-ar" dir="rtl" lang="ar">{ctx.sentenceAr}</div>}
+              <div className="flash-ar" {...trAttrs(word)}>{word.translation || '—'}</div>
+              {ctx?.sentenceAr && <div className="ctx-ar" {...trAttrs(word)}>{ctx.sentenceAr}</div>}
             </div>
             <div className="answer-btns">
               <button className="btn answer forgot" disabled={busy} onClick={() => void answer('forgot')}>{R.forgot} <kbd>1</kbd></button>

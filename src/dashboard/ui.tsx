@@ -2,7 +2,13 @@
 import { speak } from '../shared/speech';
 import { splitForHighlight } from './model';
 import { t } from '../shared/i18n';
-import { bareWord, type StudyLang } from '../shared/languages';
+import { bareWord, dirOf, type StudyLang } from '../shared/languages';
+import { translationLang, type VocabWord } from '../shared/vocab';
+
+/** lang and dir attributes for a word's translation (in the language it was translated into). */
+export const trAttrs = (w: Pick<VocabWord, 'translationLang'>) => ({ lang: translationLang(w), dir: dirOf(translationLang(w)) });
+/** lang and dir attributes for text in a studied language. */
+export const studyAttrs = (lang: StudyLang) => ({ lang, dir: dirOf(lang) });
 
 /** A sentence with the word marked. `wordId` is the stored id (any language). */
 export function Highlighted({ sentence, wordId, lang = 'en' }: { sentence: string; wordId: string; lang?: StudyLang }) {

@@ -16,10 +16,10 @@ import {
 } from './model';
 import { ReviewView } from './review';
 import { StatsView } from './stats';
-import { download, Highlighted, SpeakButton } from './ui';
+import { download, Highlighted, SpeakButton, studyAttrs, trAttrs } from './ui';
 import { loadSettings, onSettingsChanged } from '../shared/settings';
 import { applyToDocument, fmtDate, fmtDateTime, fmtNum, fmtTime, posLabel, setLang, t, type Lang } from '../shared/i18n';
-import { bareWord, langOfId, STUDY_LANGS, type StudyLang } from '../shared/languages';
+import { bareWord, dirOf, langOfId, STUDY_LANGS, type StudyLang } from '../shared/languages';
 
 const PAGE = 200;
 
@@ -88,7 +88,7 @@ function DictionaryPanel({ word, onClose, onChanged, notify }: {
     <aside className="panel" aria-label={L.dictionary(word.word)}>
       <div className="panel-head">
         <div>
-          <h2 className="panel-word" dir="ltr" lang={wordLang(word)}>{word.word}</h2>
+          <h2 className="panel-word" {...studyAttrs(wordLang(word))}>{word.word}</h2>
           {entry?.phonetic && <div className="phonetic" dir="ltr">{entry.phonetic}</div>}
         </div>
         <div className="panel-tools">
@@ -107,13 +107,13 @@ function DictionaryPanel({ word, onClose, onChanged, notify }: {
       <section className="panel-section">
         {editing ? (
           <form className="edit-row" onSubmit={(e) => { e.preventDefault(); void saveTranslation(); }}>
-            <input dir="rtl" lang="ar" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={L.arabicLabel} autoFocus />
+            <input {...trAttrs(word)} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={L.arabicLabel} autoFocus />
             <button className="btn" type="submit">{L.save}</button>
             <button className="btn ghost" type="button" onClick={() => setEditing(false)}>{L.cancel}</button>
           </form>
         ) : (
           <div className="panel-ar-row">
-            <div className="panel-ar" dir="rtl" lang="ar">{word.translation || '—'}</div>
+            <div className="panel-ar" {...trAttrs(word)}>{word.translation || '—'}</div>
             <button className="link" onClick={() => setEditing(true)}>{L.edit}</button>
           </div>
         )}
@@ -183,8 +183,8 @@ function DictionaryPanel({ word, onClose, onChanged, notify }: {
         {word.contexts.length === 0 && <div className="muted">{L.noContext}</div>}
         {word.contexts.map((c, i) => (
           <div className="context" key={i}>
-            <div className="ctx-en" dir="ltr" lang={wordLang(word)}><Highlighted sentence={c.sentence} wordId={word.id} lang={wordLang(word)} /></div>
-            {c.sentenceAr && <div className="ctx-ar" dir="rtl" lang="ar">{c.sentenceAr}</div>}
+            <div className="ctx-en" {...studyAttrs(wordLang(word))}><Highlighted sentence={c.sentence} wordId={word.id} lang={wordLang(word)} /></div>
+            {c.sentenceAr && <div className="ctx-ar" {...trAttrs(word)}>{c.sentenceAr}</div>}
             <a className="ctx-video" href={contextUrl(c)} target="_blank" rel="noreferrer" dir="auto">
               ▶ {c.videoTitle || c.videoId} · {formatTime(c.timeSec)}
             </a>
@@ -360,11 +360,11 @@ function App({ studyLanguage }: { studyLanguage: StudyLang }) {
                   <span role="cell" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" aria-label={D.select(w.word)} checked={selected.has(w.id)} onChange={() => toggle(w.id)} />
                   </span>
-                  <span role="cell" className="cell-word" dir="ltr"><SpeakButton text={w.word} lang={lang} /><b lang={lang}>{w.word}</b></span>
-                  <span role="cell" className="cell-ar" dir="rtl" lang="ar">{w.translation}</span>
+                  <span role="cell" className="cell-word" dir={dirOf(lang)}><SpeakButton text={w.word} lang={lang} /><b lang={lang}>{w.word}</b></span>
+                  <span role="cell" className="cell-ar" {...trAttrs(w)}>{w.translation}</span>
                   <span role="cell" className="cell-ctx">
                     {c ? <>
-                      <span className="ctx-line" dir="ltr" lang={lang}><Highlighted sentence={c.sentence} wordId={w.id} lang={lang} /></span>
+                      <span className="ctx-line" {...studyAttrs(lang)}><Highlighted sentence={c.sentence} wordId={w.id} lang={lang} /></span>
                       <a className="ctx-video" href={contextUrl(c)} target="_blank" rel="noreferrer" dir="auto" onClick={(e) => e.stopPropagation()}>
                         ▶ {c.videoTitle || c.videoId}
                       </a>

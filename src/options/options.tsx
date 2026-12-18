@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { BackgroundRequest, TranslateResult, TranslationInfo, TranslationMode } from '../shared/translation-types';
-import { applyToDocument, fmtDate, fmtNum, LANGS, setLang, t, type Lang } from '../shared/i18n';
-import { loadSettings, onSettingsChanged, saveSettings } from '../shared/settings';
+import { applyToDocument, fmtDate, fmtNum, langName, LANGS, setLang, t, type Lang } from '../shared/i18n';
+import { chooseLanguages, loadSettings, onSettingsChanged, saveSettings, type Settings } from '../shared/settings';
+import { LANGUAGES, type LangCode, type StudyLang } from '../shared/languages';
 
 const send = <T,>(msg: BackgroundRequest) => chrome.runtime.sendMessage(msg) as Promise<T>;
 const fmt = (n: number) => fmtNum(n);
@@ -93,7 +94,7 @@ function ApiKeyCard({ info, refresh }: { info: TranslationInfo; refresh: () => v
       {test.kind === 'ok' && (
         <div className="result ok">
           {O.keyWorks}
-          <div className="sample" lang="ar" dir="rtl">{test.sample}</div>
+          <div className="sample" dir="auto">{test.sample}</div>
         </div>
       )}
       {test.kind === 'error' && <div className="result err">{O.notSaved(test.message)}</div>}
@@ -155,6 +156,34 @@ function PrivacyCard() {
   );
 }
 
+/** The language you study and the language it is translated into (the same choice as in the popup). */
+function StudyCard() {
+  const [s, setS] = useState<Pick<Settings, 'studyLanguage' | 'translationLanguage'> | null>(null);
+  useEffect(() => {
+    loadSettings().then(setS);
+    return onSettingsChanged(setS);
+  }, []);
+  if (!s) return null;
+  const P = t().popup;
+  const choose = (study: StudyLang, to: LangCode) => { const next = chooseLanguages(s, study, to); setS(next); void saveSettings(next); };
+  const options = LANGUAGES.map((l) => <option key={l.code} value={l.code}>{langName(l.code)}</option>);
+  return (
+    <section className="card">
+      <div className="card-head"><h2>{t().options.languages}</h2></div>
+      <label className="lang-pick">
+        <span>{P.studyLanguage}</span>
+        <select value={s.studyLanguage} aria-describedby="o-study-hint" onChange={(e) => choose(e.target.value as StudyLang, s.translationLanguage)}>{options}</select>
+      </label>
+      <p className="muted small" id="o-study-hint">{P.studyHint}</p>
+      <label className="lang-pick">
+        <span>{P.translateTo}</span>
+        <select value={s.translationLanguage} aria-describedby="o-translate-hint" onChange={(e) => choose(s.studyLanguage, e.target.value as LangCode)}>{options}</select>
+      </label>
+      <p className="muted small" id="o-translate-hint">{P.translateHint}</p>
+    </section>
+  );
+}
+
 function LanguageCard() {
   const [lang, setL] = useState<Lang>('ar');
   useEffect(() => { loadSettings().then((s) => setL(s.uiLanguage)); }, []);
@@ -193,6 +222,7 @@ function App() {
         </div>
       </header>
       {loadError && <div className="result err">{t().options.workerError(loadError)}</div>}
+      <StudyCard />
       <LanguageCard />
       {info && <ModeCard info={info} refresh={refresh} />}
       {info && (info.mode === 'cloud'

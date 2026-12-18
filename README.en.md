@@ -1,13 +1,14 @@
-# Kalima (كلمة) — Learn English on YouTube
+# Kalima (كلمة) — Learn languages on YouTube
 
-A Chrome extension (Manifest V3) for Arabic speakers learning English from YouTube videos:
-English subtitles with clickable words, Arabic translation (Google Translate — free, or the official Cloud API with your key), a private
-vocabulary collection stored on your own computer, and spaced-repetition review.
+A Chrome extension (Manifest V3) for learning a language from YouTube videos: subtitles in the language you study
+with clickable words, a translation into your own language (Google Translate — free, or the official Cloud API with
+your key), a private vocabulary collection stored on your own computer, and spaced-repetition review. 35 languages,
+on both sides. It started as a tool for Arabic speakers learning English, which is still the default.
 
 **[اقرأ بالعربية](README.md)** · English version
 
-Kalima is free and open source ([MIT license](LICENSE)). The interface is Arabic by default; switch to English under
-*لغة الواجهة* (Interface language) in the popup or settings.
+Kalima is free and open source ([MIT license](LICENSE)). The interface is in Arabic or English (*Interface language*
+in the popup or settings); a new install starts in Arabic when it translates into Arabic, in English otherwise.
 
 **Install a release (no tools needed):** download `kalima-v<version>.zip` from
 [Releases](../../releases/latest), unzip it, open `chrome://extensions`, turn on **Developer mode**, click
@@ -28,7 +29,8 @@ npm run build
 
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
 2. Click **Load unpacked** and choose the `dist` folder.
-3. Kalima's settings page opens on first install. The Arabic line works right away with **free Google
+3. Kalima's settings page opens on first install, with the language you study and the language you translate into at
+   the top. The translation line works right away with **free Google
    Translate** (no key). Optionally switch to the official Google Cloud Translation API with your own key
    for a reliable, contracted service ([docs/GOOGLE_CLOUD_SETUP.md](docs/GOOGLE_CLOUD_SETUP.md)).
 4. Pin Kalima from the puzzle-piece menu, open a YouTube video, and click the Kalima icon for subtitle settings.
@@ -45,19 +47,20 @@ vocabulary (the automated test checks this by restarting the browser and install
 
 ## Using it
 
-- Open any `youtube.com/watch` video that has English captions (uploaded or auto-generated).
-  Kalima picks the best English track (uploaded beats auto-generated) and shows it over the video.
+- Open any `youtube.com/watch` video that has captions in the language you study (uploaded or auto-generated).
+  Kalima picks the best track in that language (uploaded beats auto-generated) and shows it over the video.
+  (The examples below use the default, English translated into Arabic.)
 - YouTube's own caption box is hidden while Kalima is showing subtitles (switch this off in the popup).
   You don't need to turn on YouTube's CC button.
-- **Word card.** Rest the mouse on an English word for a moment to preview it; click it to keep the card open.
-  The card shows the word's Arabic translation (Google Translate), its first English definition and
+- **Word card.** Rest the mouse on a word for a moment to preview it; click it to keep the card open.
+  The card shows the word's translation (Google Translate), its first English definition and
   part of speech, a 🔊 pronunciation button, and **★ Save to learn**, **✓ Known**, **⊘ Don't learn** and
   **Details & dictionary →**; for a saved word also **🗑 Remove** (with **Undo**). Clicking never pauses or plays the video.
   - Keyboard while a card is open: **S** saves the word as *To Learn*, **Esc** closes the card. (Kalima doesn't
     use **K**: that is YouTube's play/pause key.)
   - Saving a word that is already saved updates it (status, and the new sentence is added to its contexts) —
     there are never duplicates. The card shows the current status of saved words.
-  - Each saved word keeps the sentence you met it in, its Arabic translation, the video title and the exact
+  - Each saved word keeps the sentence you met it in, its translation, the video title and the exact
     second in the video (up to 10 contexts per word).
   - Saved words are colored in the subtitles by status: To Learn orange (and underlined), Known teal, Don't Learn
     grey. Colors can be changed or switched off in the popup (*Saved words*). Every time a saved word appears in a subtitle you
@@ -92,10 +95,10 @@ vocabulary (the automated test checks this by restarting the browser and install
 - **Statistics** tab: answers today and % remembered, day streak, words due today and tomorrow, words saved today,
   well-learned words (interval ≥ 21 days), and a 14-day chart of remembered / forgotten answers (hover for the
   numbers, or open it as a table).
-- **Arabic line** (below the English one, right-to-left): lines near the playhead are translated in batches
+- **Translation line** (below the original one, in its own direction): lines near the playhead are translated in batches
   just before they are needed; seeking translates around the new position. Each distinct line is sent to
   Google once and then served from the local cache, including after reloads and in other tabs.
-- Popup: master on/off switch, English and Arabic lines on/off, size and color for each line, background
+- Popup: master on/off switch, the language you study and the language you translate into, both lines on/off, size and color for each line, background
   opacity, position. Changes apply instantly. Font sizes scale with the player, so they stay proportional in
   fullscreen. The popup also shows the Arabic status (lines translated, or the exact problem and a button to
   fix it).
@@ -145,7 +148,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works and why.
   private database; the key is unreadable by web pages and content scripts). Vocabulary is never uploaded; backups
   are files you download yourself.
 - Network requests: YouTube's caption endpoint for the video you watch; Google Translate with the subtitle
-  lines (while the Arabic line is on) or the single word of a word card you open — `translate.googleapis.com`
+  lines (while the translation line is on) or the single word of a word card you open — `translate.googleapis.com`
   (free mode: no key, no cookies) or `translation.googleapis.com` (official API, your key), whichever you chose; and
   `api.dictionaryapi.dev` with the single English word whose card or dictionary panel you open (no key, no
   identifiers; results are cached). Nothing else. Full list in
@@ -162,29 +165,38 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works and why.
 | 5 Polish | Shorts / live / missing-caption handling, clear error messages, scale tests and a cheaper status lookup, accessibility audit and fixes, encoding & credential guards, manual test checklist | **Done** |
 | After release | Arabic interface (RTL, default), free Google Translate mode, status colors, remove with undo, release zip (`npm run package`) | **Done** |
 | Languages | Study French, Spanish, German, Italian, Portuguese, Turkish, Russian, Japanese, Korean or Chinese as well as English; a separate vocabulary, review queue and statistics per language | **Done** |
+| For everyone | 35 languages to study and to translate into, right-to-left on both sides, first-install defaults from the browser's languages, language choice on the settings page | **Done** |
 
-## Studying other languages
+## The language you study and your own language
 
-English is the default. Under *Language I'm learning* in the popup you can choose French, Spanish, German, Italian,
-Portuguese, Turkish, Russian, Japanese, Korean or Chinese instead:
+The popup (and the top of the settings page) has two menus, *Language I'm learning* and *Translate into*, each with
+English, Arabic, French, Spanish, German, Italian, Portuguese, Turkish, Russian, Japanese, Korean, Chinese, Dutch, Polish, Swedish, Danish, Norwegian, Finnish, Czech, Greek, Ukrainian, Romanian, Hungarian, Hebrew, Persian, Urdu, Hindi, Bengali, Tamil, Indonesian, Malay, Vietnamese, Thai, Filipino and Swahili.
 
-- Kalima shows the video's captions in that language (when the video has them) and translates them from that
-  language to Arabic with Google Translate.
+- Kalima shows the video's captions in the language you study (when the video has them) and translates them into
+  your language with Google Translate.
+- Defaults: settings saved before this choice existed keep English → Arabic. A new install picks the translation
+  language from the browser's languages: the first one that is not English (so an English-language browser with
+  Arabic among its preferred languages still gets Arabic) and studies English; with only English, it studies
+  Spanish translated into English. See `defaultsForBrowser` in `src/shared/languages.ts`.
+- Choosing the same language in both menus swaps them.
+- Right-to-left languages (Arabic, Hebrew, Persian, Urdu) are shown right to left, on either side.
+- Each saved word records the language its translation is in (`translationLang`, absent = Arabic), so changing the
+  translation language never mislabels older words. CSV exports have `language` and `translation_language` columns.
 - **Each language has its own vocabulary.** Saved words are stored under their language, so French *pain* (bread)
   and English *pain* are different words. The vocabulary page has a language selector; the list, review and
   statistics follow it. A full backup contains every language; CSV exports have a `language` column.
 - Words are split with the browser's own word segmentation (`Intl.Segmenter`), which also handles Japanese and
   Chinese (no spaces). French and Italian elisions are split off (*l'école* → *école*).
 - Pronunciation uses a browser voice of the word's language.
-- Dictionary definitions are English-only (dictionaryapi.dev); for other languages the card shows the Arabic
+- Dictionary definitions are English-only (dictionaryapi.dev); for other languages the card shows the
   translation and says so.
 - Storage: English word ids are unchanged since v0.1, so existing vocabularies need no migration. Words of other
   languages are stored as `<code>:<word>` (`fr:pain`) with a `lang` field. See `src/shared/languages.ts`.
 
 ## Interface language
 
-Kalima's own interface is **Arabic by default** (right-to-left): popup, settings, vocabulary, review, statistics,
-the word card and every message. English is available under *Interface language* in the popup or settings.
+Kalima's own interface is in **Arabic** (right-to-left) or **English**: popup, settings, vocabulary, review,
+statistics, the word card and every message. Switch under *Interface language* in the popup or settings.
 Learning content stays in the language you study: subtitles and saved words; dictionary definitions are English (parts of speech
 also get an Arabic label). Shortcuts use physical keys, so **S** and **1 / 2** work with an Arabic keyboard layout;
 in review, ← / → point at the button on that side. All texts live in `src/shared/i18n.ts`; a unit test checks

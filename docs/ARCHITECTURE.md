@@ -117,7 +117,7 @@ phrases, breaking on sentence punctuation, pauses over 1.2 s, 14 words / 80 char
   marks and an open dashboard reloads its list.
 - One record per normalized word (`id` = lower case, straight apostrophe): saving again updates the record
   (status, newest context first, max 10 contexts) instead of creating a duplicate. A word record holds the word,
-  Arabic, status (`learning` = To Learn, `known`, `ignored` = Don't Learn), contexts (sentence, its Arabic, video
+  translation (and its language), status (`learning` = To Learn, `known`, `ignored` = Don't Learn), contexts (sentence, its translation, video
   id/title, second), dates, `encounters` (appearances in watched subtitles) and `lookups` (card clicks).
 - Backups: `{ format: "kalima-vocabulary", version: 2, exportedAt, count, words, reviews }` (version 1 files,
   without reviews, still import; files from a newer Kalima are refused with a message). Import validates every
@@ -136,7 +136,7 @@ chosen one; there is no fallback from one to the other.
 
 | Mode | Endpoint | Notes |
 |---|---|---|
-| **free** (default without a key) | `POST translate.googleapis.com/translate_a/t?client=gtx` (form fields `q=…`) | The address Google's own translate widgets use. No key, `credentials: 'omit'` (no Google cookies). Not an official API: refusals (429/403) or a changed response format surface as `free-blocked` on the Arabic line and are retried after 20 s. Batches of ≤ 40 lines / 3,500 characters. Added at the user's request, as the no-cost option. |
+| **free** (default without a key) | `POST translate.googleapis.com/translate_a/t?client=gtx` (form fields `q=…`) | The address Google's own translate widgets use. No key, `credentials: 'omit'` (no Google cookies). Not an official API: refusals (429/403) or a changed response format surface as `free-blocked` on the translation line and are retried after 20 s. Batches of ≤ 40 lines / 3,500 characters. Added at the user's request, as the no-cost option. |
 | **cloud** (default when a key is saved) | `POST translation.googleapis.com/language/translate/v2` | Official API with the user's key, design below. Only these characters are counted as billed. |
 
 The choice is stored in IndexedDB (`secrets` store, `translationMode`); changing it makes open YouTube tabs
@@ -163,7 +163,7 @@ For a personal, locally installed extension the safest practical design is:
 - Translations are cached (IndexedDB, keyed by whitespace-normalized text) so a line is sent once.
   Concurrent requests for the same line (two tabs, overlapping batches) share one Google request.
 - Batches follow Google's limits (≤100 segments and ≤4,500 characters per request).
-- There is no silent fallback: if the key is missing or a request fails, the Arabic line shows the
+- There is no silent fallback: if the key is missing or a request fails, the translation line shows the
   error (classified: invalid key, API disabled, billing, key restrictions, quota, network) instead of
   using another provider. Quota/network/server errors are retried after 20 s; configuration errors
   wait until the key changes.
@@ -172,16 +172,16 @@ For a personal, locally installed extension the safest practical design is:
 `CueTranslator` keeps the next 12 lines translated. When one of them is missing it requests a batch of
 30 lines starting just behind the playhead. Seeking moves the window. Results stay in memory for the
 video; the service-worker cache makes reloads and other tabs free. Only lines you reach are ever sent.
-Auto-generated captions are translated phrase by phrase (as displayed), so their Arabic can read less
+Auto-generated captions are translated phrase by phrase (as displayed), so their translation can read less
 naturally than uploaded captions, which are written as full sentences.
 
 ## Word card and vocabulary flow
 
 1. Pointer rests on a word for 350 ms → preview card; click (pointerdown) → pinned card. The card lives in the
    subtitle stack (anchored above it), so it moves with the subtitles when they lift above YouTube's controls.
-2. The card asks the service worker for `kalima:lookupWord` (the saved record, or the word's Arabic from the
+2. The card asks the service worker for `kalima:lookupWord` (the saved record, or the word's translation from the
    translation cache / Google) and `kalima:define` (dictionary, cached) in parallel.
-3. Save / Known / Don't Learn (or **S**) → `kalima:saveWord` with the sentence, its Arabic (if already
+3. Save / Known / Don't Learn (or **S**) → `kalima:saveWord` with the sentence, its translation (if already
    translated), video id, title and second. The tab marks the word immediately; other tabs and the dashboard
    follow via `vocabVersion`.
 4. Saved words seen in displayed subtitle lines are queued and sent as `kalima:recordEncounters` every 15 s
@@ -236,8 +236,8 @@ deficiency and contrast against the dark background.
 | When | Destination | What is sent |
 |---|---|---|
 | Watching a video | `www.youtube.com/api/timedtext` | The caption request YouTube itself makes for that video |
-| Arabic line on, line not yet cached — free mode | `translate.googleapis.com/translate_a/t` | Subtitle lines to translate; no key, no cookies |
-| Arabic line on, line not yet cached — official mode | `translation.googleapis.com/language/translate/v2` | Subtitle lines to translate; API key in a header |
+| Translation line on, line not yet cached — free mode | `translate.googleapis.com/translate_a/t` | Subtitle lines to translate; no key, no cookies |
+| Translation line on, line not yet cached — official mode | `translation.googleapis.com/language/translate/v2` | Subtitle lines to translate; API key in a header |
 | You open a word card for a word not yet translated | the chosen one of the two above | That single word |
 | You open a word card / dictionary panel for a word not yet cached | `api.dictionaryapi.dev/api/v2/entries/en/<word>` | That single English word (no key, no identifiers) |
 | You press ▶ (recorded pronunciation) in the dictionary panel | the audio URL given by the dictionary (`api.dictionaryapi.dev/media/…`) | Nothing but the request for the audio file |
@@ -251,7 +251,7 @@ Every failure ends in a visible, specific message; nothing fails silently and no
 | Where | What you see |
 |---|---|
 | Captions | Status in the player and the popup: no captions in the studied language / live broadcast / not started / could not load (with Retry) |
-| Translation | The Arabic line shows the classified Google error (no key, invalid key, API disabled, billing, restrictions, quota, network); quota and network errors retry after 20 s |
+| Translation | The translation line shows the classified Google error (no key, invalid key, API disabled, billing, restrictions, quota, network); quota and network errors retry after 20 s |
 | Word card | Translation or dictionary errors inside the card; a failed save shows “Not saved: …” |
 | Database (worker) | Vocabulary/history errors are returned as readable messages (e.g. disk full), not as translation errors |
 | Dashboard | Any failed database action shows a message at the bottom of the page |
@@ -272,7 +272,7 @@ Every failure ends in a visible, specific message; nothing fails silently and no
 `npm run a11y` audits all of Kalima's pages with axe-core (WCAG 2.1 A/AA + best practices); it reports 0
 violations. Pages use real headings, labelled controls, table semantics for the word list, visible focus rings,
 keyboard shortcuts for review (Space, 1/2, arrows, Esc) and respect *reduce motion*. The chart has keyboard-
-focusable days, tooltips and a table view. Arabic text is marked `lang="ar" dir="rtl"` everywhere.
+focusable days, tooltips and a table view. Translations and studied text carry their own `lang` and `dir` (right to left for Arabic, Hebrew, Persian, Urdu).
 Subtitle words inside the YouTube player are mouse/touch targets (YouTube owns keyboard focus there).
 
 ## Known limits

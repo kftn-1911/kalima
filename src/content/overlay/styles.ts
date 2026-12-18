@@ -58,15 +58,13 @@ export const OVERLAY_CSS = /* css */ `
   font-family: "Segoe UI", "Noto Naskh Arabic", "Noto Sans Arabic", Tahoma, "Arabic Typesetting", sans-serif;
   font-weight: 500;
   line-height: 1.6;
-  direction: rtl;
-  unicode-bidi: isolate;   /* English names inside Arabic keep their order */
+  unicode-bidi: isolate;   /* direction comes from the dir attribute (the translation language's) */
 }
 .ar.pending { opacity: 0.45; min-width: 2em; }
 .ar.err {
   font-size: calc(13px * var(--scale) + 2px);
   font-family: "Segoe UI", Roboto, Arial, sans-serif;
   color: #fecaca;
-  direction: ltr;
   cursor: pointer;
   border: 1px solid rgba(248, 113, 113, 0.5);
 }

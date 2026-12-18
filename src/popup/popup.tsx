@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { DEFAULT_SETTINGS, SETTINGS_LIMITS, loadSettings, onSettingsChanged, saveSettings, type Settings } from '../shared/settings';
+import { chooseLanguages, DEFAULT_SETTINGS, SETTINGS_LIMITS, loadSettings, onSettingsChanged, saveSettings, type Settings } from '../shared/settings';
 import type { TabStatus } from '../shared/types';
 import { getShortsId } from '../content/captions/tracks';
 import { getAllReviews, loadReviewPrefs, newIntroducedToday, reviewsIn, wordsIn } from '../shared/reviews';
 import { buildQueue } from '../shared/srs';
 import { getAllWords, statusLabel } from '../shared/vocab';
 import { applyToDocument, fmtNum, langName, LANGS, setLang, t, type Lang } from '../shared/i18n';
-import { LANGUAGES, type StudyLang } from '../shared/languages';
+import { LANGUAGES, type LangCode, type StudyLang } from '../shared/languages';
 
 const COLORS = ['#ffffff', '#fde68a', '#a7f3d0', '#bae6fd', '#fbcfe8'];
 const AR_COLORS = ['#fcd34d', '#ffffff', '#a7f3d0', '#bae6fd', '#fda4af'];
@@ -190,6 +190,7 @@ function App() {
   };
 
   if (!settings) return null;
+  const choose = (study: StudyLang, to: LangCode) => update(chooseLanguages(settings, study, to));
   const off = !settings.enabled;
   const P = t().popup;
 
@@ -210,17 +211,25 @@ function App() {
         <label className="lang-row study-row">
           <span>{P.studyLanguage}</span>
           <select value={settings.studyLanguage} disabled={off} aria-describedby="study-hint"
-            onChange={(e) => update({ studyLanguage: e.target.value as StudyLang })}>
+            onChange={(e) => choose(e.target.value as StudyLang, settings.translationLanguage)}>
             {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{langName(l.code)}</option>)}
           </select>
         </label>
         <p className="hint" id="study-hint">{P.studyHint}</p>
+        <label className="lang-row study-row">
+          <span>{P.translateTo}</span>
+          <select value={settings.translationLanguage} disabled={off} aria-describedby="translate-hint"
+            onChange={(e) => choose(settings.studyLanguage, e.target.value as LangCode)}>
+            {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{langName(l.code)}</option>)}
+          </select>
+        </label>
+        <p className="hint" id="translate-hint">{P.translateHint}</p>
       </section>
 
       <section>
         <h2>{P.subtitles}</h2>
         <Toggle label={P.english(settings.studyLanguage)} checked={settings.showEnglish} disabled={off} onChange={(v) => update({ showEnglish: v })} />
-        <Toggle label={P.arabic} hint={P.arabicHint}
+        <Toggle label={P.arabic(settings.translationLanguage)} hint={P.arabicHint}
           checked={settings.showArabic} disabled={off} onChange={(v) => update({ showArabic: v })} />
         <Toggle label={P.hideNative} hint={P.hideNativeHint}
           checked={settings.hideNativeCaptions} disabled={off} onChange={(v) => update({ hideNativeCaptions: v })} />
@@ -231,9 +240,9 @@ function App() {
         <Slider label={P.enSize(settings.studyLanguage)} value={settings.enFontSize} display={`${fmtNum(settings.enFontSize)}px`}
           lim={SETTINGS_LIMITS.enFontSize} disabled={off} onChange={(v) => update({ enFontSize: v })} />
         <ColorField label={P.enColor(settings.studyLanguage)} value={settings.enColor} colors={COLORS} disabled={off} onChange={(c) => update({ enColor: c })} />
-        <Slider label={P.arSize} value={settings.arFontSize} display={`${settings.arFontSize}px`}
+        <Slider label={P.arSize(settings.translationLanguage)} value={settings.arFontSize} display={`${settings.arFontSize}px`}
           lim={SETTINGS_LIMITS.arFontSize} disabled={off || !settings.showArabic} onChange={(v) => update({ arFontSize: v })} />
-        <ColorField label={P.arColor} value={settings.arColor} colors={AR_COLORS} disabled={off || !settings.showArabic} onChange={(c) => update({ arColor: c })} />
+        <ColorField label={P.arColor(settings.translationLanguage)} value={settings.arColor} colors={AR_COLORS} disabled={off || !settings.showArabic} onChange={(c) => update({ arColor: c })} />
         <Slider label={P.background} value={settings.backgroundOpacity} display={`${Math.round(settings.backgroundOpacity * 100)}%`}
           lim={SETTINGS_LIMITS.backgroundOpacity} disabled={off} onChange={(v) => update({ backgroundOpacity: v })} />
         <Slider label={P.position} value={settings.bottomOffset} display={`${settings.bottomOffset}%`}

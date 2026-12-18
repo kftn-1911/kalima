@@ -1,5 +1,5 @@
 /**
- * The word card shown above a subtitle word: Arabic translation, a short English definition (English only),
+ * The word card shown above a subtitle word: its translation, a short English definition (English only),
  * pronunciation, and Save / Known / Don't Learn / Details.
  * Hovering shows it as a preview; clicking pins it. All text is set with textContent.
  */
@@ -7,7 +7,7 @@ import type { DefineResult } from '../../background/dictionary';
 import type { LookupResult } from '../../shared/translation-types';
 import { statusLabel, type VocabWord, type WordStatus } from '../../shared/vocab';
 import { dir, getLang, posLabel, t } from '../../shared/i18n';
-import type { StudyLang } from '../../shared/languages';
+import { dirOf, type LangCode, type StudyLang } from '../../shared/languages';
 
 export interface CardTarget {
   /** Normalized word id (lower case). */
@@ -55,6 +55,7 @@ export class WordCard {
   private undoable: VocabWord | null = null;
   private busy = false;
   private lang: StudyLang = 'en';
+  private to: LangCode = 'ar';
 
   constructor(private actions: CardActions, private onClose: () => void) {
     this.el = div('card');
@@ -157,9 +158,11 @@ export class WordCard {
   }
 
   /** Language of the words shown in the card (the studied language). */
-  setLanguage(lang: StudyLang) {
+  setLanguage(lang: StudyLang, to: LangCode = this.to) {
     this.lang = lang;
+    this.to = to;
     this.wordEl.lang = lang;
+    this.wordEl.dir = dirOf(lang);
   }
 
   pin() { if (this.isOpen) this.pinned = true; }
@@ -235,9 +238,9 @@ export class WordCard {
   private setArabic(v: { kind: 'pending' } | { kind: 'text' | 'error'; text: string }) {
     this.arEl.classList.toggle('pending', v.kind === 'pending');
     this.arEl.classList.toggle('err', v.kind === 'error');
-    // Error messages are in the interface language; translations are always Arabic.
-    this.arEl.dir = v.kind === 'error' ? dir() : 'rtl';
-    this.arEl.lang = v.kind === 'error' ? getLang() : 'ar';
+    // Error messages are in the interface language; translations in the translation language.
+    this.arEl.dir = v.kind === 'error' ? dir() : dirOf(this.to);
+    this.arEl.lang = v.kind === 'error' ? getLang() : this.to;
     this.arEl.textContent = v.kind === 'pending' ? '…' : v.text;
   }
 

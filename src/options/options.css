@@ -71,3 +71,6 @@ details.optional[open] > summary { margin-bottom: 12px; }
 details.optional > .card { margin: 0; padding: 0; border: 0; background: none; }
 
 html[lang=ar] body { line-height: 1.65; }
+.lang-pick { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
+.lang-pick select { background: var(--panel-2); color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; min-width: 180px; }
+.card p.small { margin: -6px 0 0; font-size: 12.5px; line-height: 1.5; }

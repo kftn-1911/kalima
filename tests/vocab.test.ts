@@ -181,7 +181,7 @@ describe('backup: export / import', () => {
 
   it('exports CSV with a BOM, escaping and formula protection', () => {
     const csv = toCsv([{ id: 'a', word: '=cmd', translation: 'قطة, كبيرة', status: 'known', contexts: [{ ...ctx('He said "hi"'), addedAt: 0 }], addedAt: 0, updatedAt: 0, encounters: 2, lookups: 0, lastSeenAt: null }]);
-    expect(csv.startsWith('﻿word,arabic,status')).toBe(true);
+    expect(csv.startsWith('﻿word,translation,status')).toBe(true);
     const line = csv.split('\r\n')[1];
     expect(line).toContain("'=cmd");
     expect(line).toContain('"قطة, كبيرة"');

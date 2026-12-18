@@ -1,18 +1,18 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { bareWord, captionIsLang, isStudyLang, langOfId, LANGUAGES, normalizeIn, STUDY_LANGS, wordKey } from '../src/shared/languages';
+import { bareWord, captionIsLang, defaultsForBrowser, dirOf, isStudyLang, langOfId, LANGUAGES, normalizeIn, STUDY_LANGS, wordKey } from '../src/shared/languages';
 import { tokenize } from '../src/content/tokenize';
 import { isCaptionFor, isEnglishCaptionFor, pickEnglishTrack, pickTrack } from '../src/content/captions/tracks';
 import { joinWords, parseJson3 } from '../src/content/captions/parse';
 import { resetDbConnection } from '../src/shared/db';
 import {
-  buildExport, getAllWords, getStatusMap, getWord, importWords, parseImport, sanitizeWord, saveWord, toCsv, wordLang,
+  buildExport, getAllWords, getStatusMap, getWord, importWords, parseImport, sanitizeWord, saveWord, toCsv, translationLang, wordLang,
 } from '../src/shared/vocab';
 import { getAllReviews, recordReview, reviewsIn, wordsIn } from '../src/shared/reviews';
 import { buildQueue } from '../src/shared/srs';
 import { translateTexts } from '../src/background/translator';
-import { sanitizeSettings, DEFAULT_SETTINGS } from '../src/shared/settings';
+import { chooseLanguages, sanitizeSettings, DEFAULT_SETTINGS } from '../src/shared/settings';
 import { splitForHighlight } from '../src/dashboard/model';
 import { langName, setLang, t } from '../src/shared/i18n';
 import type { CaptionTrack } from '../src/shared/types';
@@ -45,9 +45,9 @@ describe('language ids', () => {
   });
   it('lists languages with names, voices and Google codes', () => {
     expect(STUDY_LANGS[0]).toBe('en');
-    for (const l of LANGUAGES) { expect(l.ar).toMatch(/^ال/); expect(l.speech).toMatch(/^[a-z]{2}-[A-Z]{2}$/); expect(l.google).toBeTruthy(); }
+    for (const l of LANGUAGES) { expect(l.ar).toMatch(/^ال/); expect(l.speech).toMatch(/^[a-z]{2,3}-[A-Z]{2}$/); expect(l.code).toMatch(/^[a-z]{2}$/); expect(l.google).toBeTruthy(); }
     expect(isStudyLang('fr')).toBe(true);
-    expect(isStudyLang('ar')).toBe(false);
+    expect(isStudyLang('xx')).toBe(false);
   });
 });
 
@@ -164,8 +164,8 @@ describe('separate vocabularies per language', () => {
   it('CSV has a language column', async () => {
     await saveWord({ word: 'maison', lang: 'fr', translation: 'بيت', status: 'learning' });
     const csv = toCsv(await getAllWords());
-    expect(csv.split('\r\n')[0].endsWith(',language')).toBe(true);
-    expect(csv.split('\r\n')[1].endsWith(',fr')).toBe(true);
+    expect(csv.split('\r\n')[0].endsWith(',language,translation_language')).toBe(true);
+    expect(csv.split('\r\n')[1].endsWith(',fr,ar')).toBe(true);
   });
 });
 
@@ -190,10 +190,81 @@ describe('translation from the studied language', () => {
     expect(g.urls[0]).toContain('sl=fr');
     expect(g.urls[1]).toContain('sl=en');
   });
+  it('translates into the chosen language, cached separately per target', async () => {
+    const g = fakeFree();
+    const tl = () => new URL(g.urls[g.urls.length - 1]).searchParams.get('tl');
+    await translateTexts(['bread'], g.impl, 'en', 'fr');
+    expect(tl()).toBe('fr');
+    await translateTexts(['bread'], g.impl, 'en', 'ja');
+    expect(tl()).toBe('ja');
+    await translateTexts(['bread'], g.impl, 'en', 'fr'); // cached
+    await translateTexts(['bread'], g.impl, 'en', 'he');
+    expect(tl()).toBe('iw'); // Google's code for Hebrew
+    expect(g.urls).toHaveLength(3);
+  });
+  it('sends nothing when the text is already in the target language', async () => {
+    const g = fakeFree();
+    expect(await translateTexts(['  hola  amigo '], g.impl, 'es', 'es')).toEqual(['hola amigo']);
+    expect(g.urls).toHaveLength(0);
+  });
   it('uses Google’s code for Chinese', async () => {
     const g = fakeFree();
     await translateTexts(['你好'], g.impl, 'zh');
     expect(g.urls[0]).toContain('sl=zh-CN');
+  });
+});
+
+describe('translation language', () => {
+  it('defaults to Arabic (as before) and is validated', () => {
+    expect(DEFAULT_SETTINGS.translationLanguage).toBe('ar');
+    expect(sanitizeSettings({}).translationLanguage).toBe('ar');
+    expect(sanitizeSettings({ translationLanguage: 'ja' }).translationLanguage).toBe('ja');
+    expect(sanitizeSettings({ translationLanguage: 'xx' }).translationLanguage).toBe('ar');
+  });
+  it('new installs start in the browser’s language', () => {
+    expect(defaultsForBrowser(['ar-SA'])).toEqual({ translationLanguage: 'ar', studyLanguage: 'en' });
+    expect(defaultsForBrowser(['fr-FR', 'fr', 'en'])).toEqual({ translationLanguage: 'fr', studyLanguage: 'en' });
+    // A browser in English with Arabic among the preferred languages: still Arabic.
+    expect(defaultsForBrowser(['en-US', 'en', 'ar'])).toEqual({ translationLanguage: 'ar', studyLanguage: 'en' });
+    expect(defaultsForBrowser(['en-US', 'en'])).toEqual({ translationLanguage: 'en', studyLanguage: 'es' });
+    expect(defaultsForBrowser(['iw'])).toEqual({ translationLanguage: 'he', studyLanguage: 'en' });
+    expect(defaultsForBrowser(['xx'])).toEqual({ translationLanguage: 'ar', studyLanguage: 'en' });
+  });
+  it('choosing the studied language as translation language swaps the two', () => {
+    const cur = { studyLanguage: 'en' as const, translationLanguage: 'ar' as const };
+    expect(chooseLanguages(cur, 'fr', 'ar')).toEqual({ studyLanguage: 'fr', translationLanguage: 'ar' });
+    expect(chooseLanguages(cur, 'en', 'en')).toEqual({ studyLanguage: 'ar', translationLanguage: 'en' });
+    expect(chooseLanguages(cur, 'ar', 'ar')).toEqual({ studyLanguage: 'ar', translationLanguage: 'en' });
+  });
+  it('knows which languages are written right to left', () => {
+    expect((['ar', 'he', 'fa', 'ur'] as const).map((l) => dirOf(l))).toEqual(['rtl', 'rtl', 'rtl', 'rtl']);
+    expect(dirOf('fr')).toBe('ltr');
+    expect(captionIsLang('iw', 'he')).toBe(true);
+    expect(captionIsLang('fil', 'tl')).toBe(true);
+  });
+  it('Arabic can be studied, with its own word list', async () => {
+    expect(isStudyLang('ar')).toBe(true);
+    expect(wordKey('كتاب', 'ar')).toBe('ar:كتاب');
+    expect(langOfId('ar:كتاب')).toBe('ar');
+    expect(tokenize('أنا أحب القراءة.', 'ar').filter((x) => x.word).map((x) => x.text)).toEqual(['أنا', 'أحب', 'القراءة']);
+  });
+  it('saved words remember the language of their translation', async () => {
+    const fr = await saveWord({ word: 'bread', translation: 'pain', translationLang: 'fr', status: 'learning' });
+    expect(translationLang(fr)).toBe('fr');
+    const ar = await saveWord({ word: 'water', translation: 'ماء', translationLang: 'ar', status: 'learning' });
+    expect(ar.translationLang).toBeUndefined(); // Arabic is stored as before
+    expect(translationLang(ar)).toBe('ar');
+    const back = parseImport(JSON.stringify(buildExport(await getAllWords())));
+    expect(translationLang(back.words.find((w) => w.id === 'bread')!)).toBe('fr');
+    expect(toCsv([fr]).split('\r\n')[1].endsWith(',en,fr')).toBe(true);
+  });
+  it('labels follow the translation language', () => {
+    setLang('en');
+    expect(t().popup.arabic('fr')).toBe('French translation');
+    expect(t().popup.arSize('ja')).toBe('Japanese size');
+    setLang('ar');
+    expect(t().popup.arabic('ar')).toBe('الترجمة إلى العربية');
+    expect(t().popup.arabic('en')).toBe('الترجمة إلى الإنجليزية');
   });
 });
 

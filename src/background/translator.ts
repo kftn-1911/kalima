@@ -9,16 +9,15 @@ import { dbClear, dbCount, dbDelete, dbGet, dbGetMany, dbIncrement, dbPut, dbPut
 import { googleTranslate, makeBatches, TranslationError } from './google';
 import { FREE_MAX_CHARS, FREE_MAX_SEGMENTS, freeTranslate } from './google-free';
 import type { TranslationMode } from '../shared/translation-types';
-import { languageInfo, type StudyLang } from '../shared/languages';
+import { DEFAULT_TRANSLATION_LANG, languageInfo, type LangCode, type StudyLang } from '../shared/languages';
 
 const SOURCE: StudyLang = 'en';
-const TARGET = 'ar';
 const KEY_NAME = 'googleApiKey';
 const MODE_NAME = 'translationMode';
 
 export const normalizeText = (s: string) => s.replace(/\s+/g, ' ').trim();
 /** English keys are unchanged since v0.1 ("en>ar:…"), so existing caches stay valid. */
-const cacheKey = (text: string, from: StudyLang = SOURCE) => `${from}>${TARGET}:${text}`;
+const cacheKey = (text: string, from: StudyLang, to: LangCode) => `${from}>${to}:${text}`;
 export const monthKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
 export async function getApiKey(): Promise<string | null> {
@@ -41,10 +40,15 @@ export const charsThisMonth = async () => (await dbGet<number>(STORES.usage, mon
 
 const inFlight = new Map<string, Promise<string>>();
 
-/** Translates lines from `from` (the language being studied; English by default) to Arabic. */
-export async function translateTexts(texts: string[], fetchImpl: typeof fetch = fetch, from: StudyLang = SOURCE): Promise<string[]> {
+/**
+ * Translates lines from `from` (the language being studied; English by default) into `to` (the learner's
+ * own language; Arabic by default). Lines already in `to` are returned as they are.
+ */
+export async function translateTexts(texts: string[], fetchImpl: typeof fetch = fetch, from: StudyLang = SOURCE, to: LangCode = DEFAULT_TRANSLATION_LANG): Promise<string[]> {
+  if (from === to) return texts.map(normalizeText);
   const source = languageInfo(from).google;
-  const key = (t: string) => cacheKey(t, from);
+  const target = languageInfo(to).google;
+  const key = (t: string) => cacheKey(t, from, to);
   const norm = texts.map(normalizeText);
   const unique = [...new Set(norm.filter(Boolean))];
   const result = new Map<string, string>();
@@ -75,8 +79,8 @@ export async function translateTexts(texts: string[], fetchImpl: typeof fetch = 
       const batches = mode === 'cloud' ? makeBatches(toFetch) : makeBatches(toFetch, FREE_MAX_SEGMENTS, FREE_MAX_CHARS);
       for (const batch of batches) {
         const translated = apiKey
-          ? await googleTranslate(apiKey, batch, TARGET, source, fetchImpl)
-          : await freeTranslate(batch, TARGET, source, fetchImpl);
+          ? await googleTranslate(apiKey, batch, target, source, fetchImpl)
+          : await freeTranslate(batch, target, source, fetchImpl);
         const now = Date.now();
         batch.forEach((t, i) => { result.set(t, translated[i]); deferred.get(t)!.resolve(translated[i]); });
         await dbPutMany(STORES.translations, batch.map((t, i) => [key(t), { text: translated[i], at: now } satisfies CachedTranslation]));
@@ -94,9 +98,11 @@ export async function translateTexts(texts: string[], fetchImpl: typeof fetch = 
 }
 
 /** Translates a sample sentence with the given key, bypassing cache and stored key. */
-export async function testKey(key: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+export async function testKey(key: string, fetchImpl: typeof fetch = fetch, to: LangCode = DEFAULT_TRANSLATION_LANG): Promise<string> {
   const sample = 'Good morning! How are you today?';
-  const [ar] = await googleTranslate(key.trim(), [sample], TARGET, SOURCE, fetchImpl);
+  // English speakers test with Spanish, so the result visibly differs from the sample.
+  const target = to === 'en' ? 'es' : languageInfo(to).google;
+  const [out] = await googleTranslate(key.trim(), [sample], target, SOURCE, fetchImpl);
   await dbIncrement(STORES.usage, monthKey(), sample.length); // Google bills the test too
-  return ar;
+  return out;
 }

@@ -10,7 +10,7 @@ import { SubtitleSync, findCurrentOrNextIndex } from './sync';
 import { CueTranslator } from './cue-translator';
 import { KEY_VERSION_STORAGE_KEY, type LookupResult, type TranslateResult } from '../shared/translation-types';
 import { VOCAB_VERSION_STORAGE_KEY, type VocabWord, type WordStatus } from '../shared/vocab';
-import { bareWord, langOfId, wordKey, type StudyLang } from '../shared/languages';
+import { bareWord, langOfId, wordKey, type LangCode, type StudyLang } from '../shared/languages';
 import type { DefineResult } from '../background/dictionary';
 import type { CardActions, CardTarget } from './overlay/word-card';
 import { tokenize } from './tokenize';
@@ -35,6 +35,8 @@ class Controller {
   private wordStatuses: Record<string, WordStatus> = {};
   /** Language of the subtitles being shown (the studied language when the video was loaded). */
   private lang: StudyLang = 'en';
+  /** Language subtitles and words are translated into. */
+  private to: LangCode = 'ar';
   private encounterQueue: string[] = [];
   private encounterTimer = 0;
   private abort: AbortController | null = null;
@@ -100,7 +102,8 @@ class Controller {
   private onSettings(s: Settings) {
     const wasEnabled = this.settings.enabled;
     // A new interface language rebuilds the texts; a new studied language loads that language's captions.
-    const langChanged = s.uiLanguage !== this.settings.uiLanguage || s.studyLanguage !== this.settings.studyLanguage;
+    const langChanged = s.uiLanguage !== this.settings.uiLanguage || s.studyLanguage !== this.settings.studyLanguage
+      || s.translationLanguage !== this.settings.translationLanguage;
     this.settings = s;
     setLang(s.uiLanguage);
     if (langChanged && s.enabled && wasEnabled) { this.teardown(); this.videoId = null; this.route(); return; } // rebuild texts
@@ -130,6 +133,7 @@ class Controller {
     this.abort = abort;
     this.videoId = videoId;
     this.lang = this.settings.studyLanguage;
+    this.to = this.settings.translationLanguage;
     this.localizeStatuses();
     this.setState('loading', t().overlay.loading(this.lang));
 
@@ -139,7 +143,7 @@ class Controller {
         card: this.cardActions(),
         onErrorClick: () => { void chrome.runtime.sendMessage({ type: 'kalima:openOptions' }).catch(() => {}); },
       });
-      this.overlay.setLanguage(this.lang);
+      this.overlay.setLanguage(this.lang, this.to);
       this.overlay.setWordStatuses(this.wordStatuses);
       this.overlay.applySettings(this.settings);
       this.overlay.mount(player);
@@ -170,8 +174,9 @@ class Controller {
       this.setState('ready', null);
       this.updateNativeCaptionHiding();
       this.overlay.showStatus(t().overlay.ready(track.kind === 'asr'), 2500);
-      const from = this.lang;
-      this.translator = new CueTranslator(this.cues, (texts) => sendTranslate(texts, from), () => this.render(this.currentIndex));
+      // Nothing to translate when the subtitles are already in the language you translate into.
+      const from = this.lang, to = this.to;
+      if (from !== to) this.translator = new CueTranslator(this.cues, (texts) => sendTranslate(texts, from, to), () => this.render(this.currentIndex));
       this.sync = new SubtitleSync(video, this.cues, (i, ms) => this.onCue(i, ms));
     } catch (err) {
       if (abort.signal.aborted) return;
@@ -239,7 +244,7 @@ class Controller {
 
   private cardActions(): CardActions {
     return {
-      lookup: (word, count) => send<LookupResult>({ type: 'kalima:lookupWord', word, count, lang: this.lang }),
+      lookup: (word, count) => send<LookupResult>({ type: 'kalima:lookupWord', word, count, lang: this.lang, to: this.to }),
       define: (word) => send<DefineResult>({ type: 'kalima:define', word, lang: this.lang }),
       setStatus: (target, status, translation) => this.saveWord(target, status, translation),
       openDetails: (id) => { void chrome.runtime.sendMessage({ type: 'kalima:openDashboard', word: this.key(id) }).catch(() => {}); },
@@ -262,7 +267,7 @@ class Controller {
   }
 
   private async saveWord(target: CardTarget, status: WordStatus, translation: string): Promise<VocabWord> {
-    // Find the subtitle line the word came from, for its timestamp and Arabic translation.
+    // Find the subtitle line the word came from, for its timestamp and its translation.
     let idx = this.currentIndex >= 0 && this.cues[this.currentIndex].text === target.sentence ? this.currentIndex : -1;
     if (idx < 0) idx = this.cues.findIndex((c) => c.text === target.sentence);
     const timeSec = idx >= 0 ? this.cues[idx].start / 1000 : (this.sync?.timeMs ?? 0) / 1000;
@@ -272,6 +277,7 @@ class Controller {
         word: target.text,
         lang: this.lang,
         translation,
+        translationLang: this.to,
         status,
         context: this.videoId ? {
           sentence: target.sentence,
@@ -356,9 +362,9 @@ async function send<T>(msg: unknown): Promise<T> {
   }
 }
 
-async function sendTranslate(texts: string[], from: StudyLang): Promise<TranslateResult> {
+async function sendTranslate(texts: string[], from: StudyLang, to: LangCode): Promise<TranslateResult> {
   try {
-    const res = (await chrome.runtime.sendMessage({ type: 'kalima:translate', texts, from })) as TranslateResult | undefined;
+    const res = (await chrome.runtime.sendMessage({ type: 'kalima:translate', texts, from, to })) as TranslateResult | undefined;
     return res ?? { ok: false, error: { code: 'unknown', message: t().overlay.noResponse } };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

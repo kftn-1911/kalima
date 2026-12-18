@@ -6,11 +6,11 @@
 import { errorText, KEY_VERSION_STORAGE_KEY, type BackgroundRequest, type TranslateResult, type TranslationInfo } from '../shared/translation-types';
 import { TranslationError } from './google';
 import { lookupDefinition } from './dictionary';
-import { deleteWords, getStatusMap, getWord, normalizeWordId, recordEncounters, recordLookup, restoreWord, saveWord, setStatus, WORD_STATUSES, type SaveWordInput } from '../shared/vocab';
+import { deleteWords, getStatusMap, getWord, normalizeWordId, recordEncounters, recordLookup, restoreWord, saveWord, setStatus, translationLang, WORD_STATUSES, type SaveWordInput } from '../shared/vocab';
 import type { LookupResult } from '../shared/translation-types';
 import { setLang, t } from '../shared/i18n';
-import { loadSettings } from '../shared/settings';
-import { isStudyLang, wordKey, type StudyLang } from '../shared/languages';
+import { loadSettings, saveSettings } from '../shared/settings';
+import { defaultsForBrowser, isStudyLang, wordKey, type StudyLang } from '../shared/languages';
 
 const langOf = (v: unknown): StudyLang => (isStudyLang(v) ? v : 'en');
 import { cachedCount, charsThisMonth, clearCache, getApiKey, getMode, monthKey, removeApiKey, saveApiKey, setMode, testKey, translateTexts } from './translator';
@@ -44,6 +44,7 @@ function sanitizeSaveInput(raw: unknown): SaveWordInput | null {
   return {
     word: r.word,
     lang: langOf(r.lang),
+    ...(isStudyLang(r.translationLang) ? { translationLang: r.translationLang } : {}),
     translation: typeof r.translation === 'string' ? r.translation.slice(0, 500) : '',
     status: r.status!,
     context: c && typeof c.sentence === 'string' && typeof c.videoId === 'string' && /^[\w-]{1,64}$/.test(c.videoId)
@@ -77,7 +78,8 @@ async function handle(msg: BackgroundRequest, sender: chrome.runtime.MessageSend
         return { ok: false, error: { code: 'unknown', message: t().invalidRequest } } satisfies TranslateResult;
       }
       try {
-        return { ok: true, translations: await translateTexts(msg.texts, fetch, langOf(msg.from)) } satisfies TranslateResult;
+        const to = isStudyLang(msg.to) ? msg.to : (await loadSettings()).translationLanguage;
+        return { ok: true, translations: await translateTexts(msg.texts, fetch, langOf(msg.from), to) } satisfies TranslateResult;
       } catch (e) {
         return toError(e);
       }
@@ -101,11 +103,13 @@ async function handle(msg: BackgroundRequest, sender: chrome.runtime.MessageSend
       const word = String(msg.word ?? '').slice(0, 100);
       const lang = langOf(msg.lang);
       const id = wordKey(word, lang);
+      const to = isStudyLang(msg.to) ? msg.to : (await loadSettings()).translationLanguage;
       const saved = (msg.count ? await recordLookup(id) : await getWord(id)) ?? null;
-      let translation: string | null = saved?.translation || null;
+      // A saved translation is used only if it is in the language you translate into now.
+      let translation: string | null = saved && translationLang(saved) === to ? saved.translation || null : null;
       let error = null;
       if (!translation) {
-        try { [translation] = await translateTexts([word], fetch, lang); } catch (e) { const r = toError(e); if (!r.ok) error = r.error; }
+        try { [translation] = await translateTexts([word], fetch, lang, to); } catch (e) { const r = toError(e); if (!r.ok) error = r.error; }
       }
       return { translation, error, saved } satisfies LookupResult;
     }
@@ -148,7 +152,7 @@ async function handle(msg: BackgroundRequest, sender: chrome.runtime.MessageSend
   switch (msg.type) {
     case 'kalima:testKey':
       try {
-        return { ok: true, translations: [await testKey(String(msg.key ?? ''))] } satisfies TranslateResult;
+        return { ok: true, translations: [await testKey(String(msg.key ?? ''), fetch, (await loadSettings()).translationLanguage)] } satisfies TranslateResult;
       } catch (e) {
         return toError(e);
       }
@@ -188,6 +192,19 @@ chrome.runtime.onMessage.addListener((msg: BackgroundRequest, sender, sendRespon
 });
 
 chrome.runtime.onInstalled.addListener((details) => {
-  // First install: open settings so the API key can be added right away.
-  if (details.reason === 'install') void chrome.runtime.openOptionsPage();
+  if (details.reason !== 'install') return;
+  // First install: start from the browser's languages (see defaultsForBrowser; the interface is Arabic when
+  // translating into Arabic, English otherwise), unless settings already exist. Then open settings, where
+  // both languages are the first thing shown.
+  void (async () => {
+    try {
+      const has = (await chrome.storage.local.get('settings')).settings;
+      if (!has) {
+        const langs = [chrome.i18n.getUILanguage(), ...await chrome.i18n.getAcceptLanguages().catch(() => [] as string[])];
+        const picked = defaultsForBrowser(langs);
+        await saveSettings({ uiLanguage: picked.translationLanguage === 'ar' ? 'ar' : 'en', ...picked });
+      }
+    } catch (e) { console.error('[Kalima] Could not set first-run languages:', e); }
+    await chrome.runtime.openOptionsPage();
+  })();
 });
