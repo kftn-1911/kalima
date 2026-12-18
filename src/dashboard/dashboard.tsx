@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ext } from '../shared/extension-api';
 import { createRoot } from 'react-dom/client';
 import type { DefineResult } from '../background/dictionary';
 import { speak } from '../shared/speech';
@@ -61,7 +62,7 @@ function DictionaryPanel({ word, onClose, onChanged, notify }: {
     setDef(null);
     setEditing(false);
     setDraft(word.translation);
-    chrome.runtime.sendMessage({ type: 'kalima:define', word: word.id })
+    ext.runtime.sendMessage({ type: 'kalima:define', word: word.id })
       .then((r: DefineResult) => alive && setDef(r))
       .catch(() => alive && setDef({ ok: false, message: t().panel.workerError }));
     return () => { alive = false; };
@@ -221,11 +222,11 @@ function App() {
   useEffect(() => { load(); }, [load]);
   // Live updates from YouTube tabs (saving words while this page is open).
   useEffect(() => {
-    const l = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    const l = (changes: Record<string, { newValue?: unknown }>, area: string) => {
       if (area === 'local' && (changes[VOCAB_VERSION_STORAGE_KEY] || changes.reviewPrefs)) load();
     };
-    chrome.storage.onChanged.addListener(l);
-    return () => chrome.storage.onChanged.removeListener(l);
+    ext.storage.onChanged.addListener(l);
+    return () => ext.storage.onChanged.removeListener(l);
   }, [load]);
   useEffect(() => {
     const onHash = () => { const h = readHash(); setView(h.view); setOpenId(h.word); };

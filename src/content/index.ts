@@ -2,6 +2,7 @@
  * Content script entry (isolated world). Detects YouTube watch pages, including YouTube's
  * in-page navigation, loads the English caption track, and drives the overlay.
  */
+import { ext } from '../shared/extension-api';
 import { PageBridge } from './bridge';
 import { loadCues } from './captions/loader';
 import { getVideoId, pickEnglishTrack } from './captions/tracks';
@@ -47,7 +48,7 @@ class Controller {
     onSettingsChanged((s) => this.onSettings(s));
     void this.refreshWordStatuses();
     // The API key was added/changed in settings: retry translation right away.
-    chrome.storage.onChanged.addListener((changes, area) => {
+    ext.storage.onChanged.addListener((changes, area) => {
       // Vocabulary changed (here, in the dashboard or another tab): refresh word marks.
       if (area === 'local' && changes[VOCAB_VERSION_STORAGE_KEY]) void this.refreshWordStatuses();
       if (area === 'local' && changes[KEY_VERSION_STORAGE_KEY] && this.translator) {
@@ -62,7 +63,7 @@ class Controller {
     document.addEventListener('yt-page-data-updated', () => this.route());
     window.addEventListener('popstate', () => this.route());
 
-    chrome.runtime.onMessage.addListener((msg: RuntimeMessage, _sender, sendResponse) => {
+    ext.runtime.onMessage.addListener((msg: RuntimeMessage, _sender, sendResponse) => {
       if (msg?.type === 'kalima:getStatus') sendResponse(this.status());
       else if (msg?.type === 'kalima:reload') { this.videoId = null; this.route(); sendResponse(true); }
     });
@@ -128,7 +129,7 @@ class Controller {
       const player = await waitFor(() => document.getElementById('movie_player'), abort.signal);
       this.overlay = new SubtitleOverlay({
         card: this.cardActions(),
-        onErrorClick: () => { void chrome.runtime.sendMessage({ type: 'kalima:openOptions' }).catch(() => {}); },
+        onErrorClick: () => { void ext.runtime.sendMessage({ type: 'kalima:openOptions' }).catch(() => {}); },
       });
       this.overlay.setWordStatuses(this.wordStatuses);
       this.overlay.applySettings(this.settings);
@@ -194,7 +195,7 @@ class Controller {
 
   private async refreshWordStatuses() {
     try {
-      this.wordStatuses = ((await chrome.runtime.sendMessage({ type: 'kalima:getWordStatuses' })) as Record<string, WordStatus>) ?? {};
+      this.wordStatuses = ((await ext.runtime.sendMessage({ type: 'kalima:getWordStatuses' })) as Record<string, WordStatus>) ?? {};
       this.overlay?.setWordStatuses(this.wordStatuses);
     } catch { /* extension reloaded; the tab needs a reload */ }
   }
@@ -212,7 +213,7 @@ class Controller {
     this.encounterTimer = 0;
     if (!this.encounterQueue.length) return;
     const ids = this.encounterQueue.splice(0);
-    void chrome.runtime.sendMessage({ type: 'kalima:recordEncounters', ids }).catch(() => {});
+    void ext.runtime.sendMessage({ type: 'kalima:recordEncounters', ids }).catch(() => {});
   }
 
   private cardActions(): CardActions {
@@ -220,7 +221,7 @@ class Controller {
       lookup: (word, count) => send<LookupResult>({ type: 'kalima:lookupWord', word, count }),
       define: (word) => send<DefineResult>({ type: 'kalima:define', word }),
       setStatus: (target, status, translation) => this.saveWord(target, status, translation),
-      openDetails: (id) => { void chrome.runtime.sendMessage({ type: 'kalima:openDashboard', word: id }).catch(() => {}); },
+      openDetails: (id) => { void ext.runtime.sendMessage({ type: 'kalima:openDashboard', word: id }).catch(() => {}); },
       remove: async (id) => {
         const res = await send<{ ok: boolean; removed?: VocabWord | null; message?: string }>({ type: 'kalima:removeWord', word: id });
         if (!res?.ok) throw new Error(res?.message || t().overlay.notSaved);
@@ -323,10 +324,10 @@ class Controller {
   }
 }
 
-/** chrome.runtime.sendMessage with a clear error when the extension was updated under this tab. */
+/** ext.runtime.sendMessage with a clear error when the extension was updated under this tab. */
 async function send<T>(msg: unknown): Promise<T> {
   try {
-    return (await chrome.runtime.sendMessage(msg)) as T;
+    return (await ext.runtime.sendMessage(msg)) as T;
   } catch (e) {
     const text = e instanceof Error ? e.message : String(e);
     throw new Error(/context invalidated/i.test(text) ? t().overlay.updated : text);
@@ -335,7 +336,7 @@ async function send<T>(msg: unknown): Promise<T> {
 
 async function sendTranslate(texts: string[]): Promise<TranslateResult> {
   try {
-    const res = (await chrome.runtime.sendMessage({ type: 'kalima:translate', texts })) as TranslateResult | undefined;
+    const res = (await ext.runtime.sendMessage({ type: 'kalima:translate', texts })) as TranslateResult | undefined;
     return res ?? { ok: false, error: { code: 'unknown', message: t().overlay.noResponse } };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

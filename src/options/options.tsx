@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ext } from '../shared/extension-api';
 import { createRoot } from 'react-dom/client';
 import type { BackgroundRequest, TranslateResult, TranslationInfo, TranslationMode } from '../shared/translation-types';
 import { applyToDocument, fmtDate, fmtNum, LANGS, setLang, t, type Lang } from '../shared/i18n';
 import { loadSettings, onSettingsChanged, saveSettings } from '../shared/settings';
 
-const send = <T,>(msg: BackgroundRequest) => chrome.runtime.sendMessage(msg) as Promise<T>;
+const send = <T,>(msg: BackgroundRequest) => ext.runtime.sendMessage(msg) as Promise<T>;
 const fmt = (n: number) => fmtNum(n);
 /** "2026-12" → "December 2026" / "ديسمبر 2026". */
 const monthName = (key: string) => { const [y, m] = key.split('-').map(Number); return fmtDate(new Date(y, m - 1, 1).getTime(), { month: 'long', year: 'numeric' }); };
@@ -200,7 +201,7 @@ function App() {
         : <details className="card optional"><summary>{t().options.optionalKey}</summary><ApiKeyCard info={info} refresh={refresh} /></details>)}
       {info && <UsageCard info={info} refresh={refresh} />}
       <PrivacyCard />
-      <footer className="muted">{t().options.version(chrome.runtime.getManifest().version)}</footer>
+      <footer className="muted">{t().options.version(ext.runtime.getManifest().version)}</footer>
     </main>
   );
 }

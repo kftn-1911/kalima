@@ -66,7 +66,7 @@ export interface TranslationInfo {
   month: string;
 }
 
-/** Bumped in chrome.storage.local whenever the key changes, so open YouTube tabs retry translation. */
+/** Bumped in extension local storage whenever the key changes, so open YouTube tabs retry translation. */
 export const KEY_VERSION_STORAGE_KEY = 'translationKeyVersion';
 
 /** Error text in the current interface language. */

@@ -3,6 +3,7 @@
  * Used by the service worker (for YouTube tabs) and directly by the dashboard page.
  * One record per word (normalized), so saving a word twice updates it instead of duplicating it.
  */
+import { ext } from './extension-api';
 import { dbDeleteMany, dbGet, dbGetAll, dbPutRecords, dbUpdateRecords, openDb, promisify, STORES } from './db';
 import { sanitizeSrs, type ReviewResult, type SrsState } from './srs';
 import { t } from './i18n';
@@ -64,7 +65,7 @@ export const contextUrl = (c: Pick<WordContext, 'videoId' | 'timeSec'>) =>
 
 /** Lets YouTube tabs and other pages know the vocabulary changed (they refresh word highlights). */
 async function notifyChanged() {
-  try { await chrome.storage.local.set({ [VOCAB_VERSION_STORAGE_KEY]: Date.now() }); } catch { /* not in an extension context (tests) */ }
+  try { await ext.storage?.local?.set({ [VOCAB_VERSION_STORAGE_KEY]: Date.now() }); } catch { /* not in an extension context (tests) */ }
 }
 
 export const getWord = (id: string) => dbGet<VocabWord>(STORES.words, normalizeWordId(id));

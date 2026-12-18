@@ -1,12 +1,13 @@
 /**
  * Review history and statistics. Everything stays in the local IndexedDB ("reviews" store).
  */
+import { ext } from './extension-api';
 import { openDb, promisify, STORES, txDone } from './db';
 import { applyReview, DAY_MS, dayKey, endOfDay, startOfDay, type ReviewResult } from './srs';
 import { normalizeWordId, VOCAB_VERSION_STORAGE_KEY, type ReviewRecord, type VocabWord } from './vocab';
 
 async function notifyChanged() {
-  try { await chrome.storage.local.set({ [VOCAB_VERSION_STORAGE_KEY]: Date.now() }); } catch { /* tests */ }
+  try { await ext.storage?.local?.set({ [VOCAB_VERSION_STORAGE_KEY]: Date.now() }); } catch { /* tests */ }
 }
 
 /**
@@ -133,7 +134,7 @@ const PREFS_KEY = 'reviewPrefs';
 
 export async function loadReviewPrefs(): Promise<ReviewPrefs> {
   try {
-    const raw = (await chrome.storage.local.get(PREFS_KEY))[PREFS_KEY] as Partial<ReviewPrefs> | undefined;
+    const raw = (await ext.storage.local.get(PREFS_KEY))[PREFS_KEY] as Partial<ReviewPrefs> | undefined;
     return {
       newPerDay: typeof raw?.newPerDay === 'number' && raw.newPerDay >= 0 ? Math.min(200, Math.floor(raw.newPerDay)) : DEFAULT_REVIEW_PREFS.newPerDay,
       speakWord: typeof raw?.speakWord === 'boolean' ? raw.speakWord : DEFAULT_REVIEW_PREFS.speakWord,
@@ -144,5 +145,5 @@ export async function loadReviewPrefs(): Promise<ReviewPrefs> {
 }
 
 export async function saveReviewPrefs(p: ReviewPrefs) {
-  await chrome.storage.local.set({ [PREFS_KEY]: p });
+  await ext.storage.local.set({ [PREFS_KEY]: p });
 }

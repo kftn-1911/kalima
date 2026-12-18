@@ -222,10 +222,10 @@ describe('fromExtensionPage (who may manage the API key)', async () => {
   (globalThis as any).chrome = { runtime: { id: 'ext', onMessage: { addListener() {} }, onInstalled: { addListener() {} } } };
   const { fromExtensionPage } = await import('../src/background/index');
   it('allows the options page, even when it is open in a tab', () => {
-    expect(fromExtensionPage({ id: 'ext', url: 'chrome-extension://ext/options.html', origin: 'chrome-extension://ext', tab: { id: 1 } as chrome.tabs.Tab }, 'ext')).toBe(true);
+    expect(fromExtensionPage({ id: 'ext', url: 'chrome-extension://ext/options.html', origin: 'chrome-extension://ext' }, 'ext')).toBe(true);
   });
   it('rejects content scripts on YouTube', () => {
-    expect(fromExtensionPage({ id: 'ext', url: 'https://www.youtube.com/watch?v=x', origin: 'https://www.youtube.com', tab: { id: 1 } as chrome.tabs.Tab }, 'ext')).toBe(false);
+    expect(fromExtensionPage({ id: 'ext', url: 'https://www.youtube.com/watch?v=x', origin: 'https://www.youtube.com' }, 'ext')).toBe(false);
   });
   it('rejects other extensions', () => {
     expect(fromExtensionPage({ id: 'other', url: 'chrome-extension://other/x.html', origin: 'chrome-extension://other' }, 'ext')).toBe(false);

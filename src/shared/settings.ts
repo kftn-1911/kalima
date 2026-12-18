@@ -1,7 +1,8 @@
 /**
- * User preferences, kept in chrome.storage.local (local to this computer, survives restarts and updates).
+ * User preferences, kept in extension local storage (local to this computer, survives restarts and updates).
  * Stored as a flat object so new defaults merge cleanly when future versions add settings.
  */
+import { ext } from './extension-api';
 import { DEFAULT_LANG, LANGS, type Lang } from './i18n';
 
 export interface Settings {
@@ -79,7 +80,7 @@ export function sanitizeSettings(raw: unknown): Settings {
 /** Never throws: if Chrome's storage is unavailable, Kalima keeps working with default settings. */
 export async function loadSettings(): Promise<Settings> {
   try {
-    const data = await chrome.storage.local.get(KEY);
+    const data = await ext.storage.local.get(KEY);
     return sanitizeSettings(data[KEY]);
   } catch (err) {
     console.error('[Kalima] Could not read settings, using defaults:', err);
@@ -89,14 +90,14 @@ export async function loadSettings(): Promise<Settings> {
 
 export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
   const next = sanitizeSettings({ ...(await loadSettings()), ...patch });
-  await chrome.storage.local.set({ [KEY]: next });
+  await ext.storage.local.set({ [KEY]: next });
   return next;
 }
 
 export function onSettingsChanged(cb: (s: Settings) => void): () => void {
-  const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+  const listener = (changes: Record<string, { newValue?: unknown }>, area: string) => {
     if (area === 'local' && changes[KEY]) cb(sanitizeSettings(changes[KEY].newValue));
   };
-  chrome.storage.onChanged.addListener(listener);
-  return () => chrome.storage.onChanged.removeListener(listener);
+  ext.storage.onChanged.addListener(listener);
+  return () => ext.storage.onChanged.removeListener(listener);
 }

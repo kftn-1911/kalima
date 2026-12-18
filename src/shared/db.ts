@@ -1,5 +1,5 @@
 /**
- * Kalima's local IndexedDB database, in the extension's own origin (chrome-extension://<id>).
+ * Kalima's local IndexedDB database, in the extension's own origin (extension:// origin).
  * Only extension pages and the service worker can open it; YouTube pages and content scripts cannot.
  *
  * Migrations are append-only: each version adds stores/indexes and never drops user data, so updating

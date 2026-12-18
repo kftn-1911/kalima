@@ -9,23 +9,34 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 
+const arg = (name, fallback = null) => {
+  const hit = process.argv.find((a) => a.startsWith(`${name}=`));
+  return hit ? hit.slice(name.length + 1) : fallback;
+};
+const target = arg('--target', 'chrome');
+const outDir = arg('--out', target === 'firefox' ? 'dist-firefox' : 'dist');
+const outName = arg('--name', target === 'firefox' ? `kalima-firefox-v` : `kalima-v`);
+// AMO requires manifest.json at the zip root. Chrome install docs use a containing "kalima/" folder.
+const rootPrefix = arg('--root', target === 'firefox' ? '' : 'kalima');
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-execFileSync(process.execPath, [join(root, 'scripts', 'build.mjs')], { stdio: 'inherit' });
+execFileSync(process.execPath, [join(root, 'scripts', 'build.mjs'), `--target=${target}`, `--out=${outDir}`], { stdio: 'inherit' });
 
-const dist = join(root, 'dist');
+const dist = join(root, outDir);
 // The build writes package.json's version into the manifest; make sure the zip really carries it.
 const built = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')).version;
-if (built !== version) { console.error(`dist/manifest.json has version ${built}, expected ${version}.`); process.exit(1); }
+if (built !== version) { console.error(`${outDir}/manifest.json has version ${built}, expected ${version}.`); process.exit(1); }
+const withPrefix = (p) => (rootPrefix ? `${rootPrefix}/${p}` : p);
 const files = [];
 (function walk(dir) {
   for (const name of readdirSync(dir).sort()) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p);
-    else files.push({ zipPath: `kalima/${relative(dist, p).split(sep).join('/')}`, data: readFileSync(p) });
+    else files.push({ zipPath: withPrefix(relative(dist, p).split(sep).join('/')), data: readFileSync(p) });
   }
 })(dist);
-files.push({ zipPath: 'kalima/LICENSE', data: readFileSync(join(root, 'LICENSE')) });
+files.push({ zipPath: withPrefix('LICENSE'), data: readFileSync(join(root, 'LICENSE')) });
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -66,8 +77,11 @@ end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeU
 end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
 
 mkdirSync(join(root, 'release'), { recursive: true });
-const out = join(root, 'release', `kalima-v${version}.zip`);
+const out = join(root, 'release', `${outName}${version}.zip`);
 const zip = Buffer.concat([...locals, cd, end]);
 writeFileSync(out, zip);
 console.log(`\nPacked ${files.length} files → ${relative(root, out)} (${(zip.length / 1024).toFixed(0)} KB)`);
-console.log('Upload it to a GitHub Release. Users: unzip, then chrome://extensions → Developer mode → Load unpacked → the "kalima" folder.');
+const hint = target === 'firefox'
+  ? 'AMO-ready zip (manifest at root). Upload to AMO, or load dist-firefox/manifest.json via about:debugging for temporary testing.'
+  : 'Upload it to a GitHub Release. Users: unzip, then chrome://extensions → Developer mode → Load unpacked → the "kalima" folder.';
+console.log(hint);

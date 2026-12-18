@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ext } from '../shared/extension-api';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_SETTINGS, SETTINGS_LIMITS, loadSettings, onSettingsChanged, saveSettings, type Settings } from '../shared/settings';
 import type { TabStatus } from '../shared/types';
@@ -13,8 +14,8 @@ const AR_COLORS = ['#fcd34d', '#ffffff', '#a7f3d0', '#bae6fd', '#fda4af'];
 const LEARNING_COLORS = ['#fb923c', '#f87171', '#f472b6', '#facc15'];
 const KNOWN_COLORS = ['#5eead4', '#4ade80', '#60a5fa', '#ffffff'];
 const IGNORED_COLORS = ['#9ca3af', '#6b7280', '#a8a29e', '#ffffff'];
-const openOptions = () => { void chrome.runtime.openOptionsPage(); window.close(); };
-const openDashboard = (hash = '') => { void chrome.tabs.create({ url: chrome.runtime.getURL(`dashboard.html${hash}`) }); window.close(); };
+const openOptions = () => { void ext.runtime.openOptionsPage(); window.close(); };
+const openDashboard = (hash = '') => { void ext.tabs.create({ url: ext.runtime.getURL(`dashboard.html${hash}`) }); window.close(); };
 
 /** "My vocabulary" + "Review (N)": reads the local database directly (the popup is an extension page). */
 function VocabButtons() {
@@ -39,12 +40,12 @@ type TabInfo = { kind: 'loading' } | { kind: 'not-youtube' } | { kind: 'no-scrip
   | { kind: 'status'; tabId: number; status: TabStatus };
 
 async function queryTab(): Promise<TabInfo> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !tab.url || !/^https:\/\/www\.youtube\.com\//.test(tab.url)) return { kind: 'not-youtube' };
   const shorts = getShortsId(tab.url);
   if (shorts) return { kind: 'shorts', tabId: tab.id, videoId: shorts };
   try {
-    const status = (await chrome.tabs.sendMessage(tab.id, { type: 'kalima:getStatus' })) as TabStatus | undefined;
+    const status = (await ext.tabs.sendMessage(tab.id, { type: 'kalima:getStatus' })) as TabStatus | undefined;
     return status ? { kind: 'status', tabId: tab.id, status } : { kind: 'no-script' };
   } catch {
     // The tab was open before the extension was installed/updated, so no content script is running.
@@ -80,7 +81,7 @@ function StatusCard({ info, onRetry }: { info: TabInfo; onRetry: (tabId: number)
       <div className="card">
         {P.shorts}
         <button className="btn" onClick={async () => {
-          await chrome.tabs.update(info.tabId, { url: `https://www.youtube.com/watch?v=${encodeURIComponent(info.videoId)}` });
+          await ext.tabs.update(info.tabId, { url: `https://www.youtube.com/watch?v=${encodeURIComponent(info.videoId)}` });
           window.close();
         }}>{P.openNormal}</button>
       </div>
@@ -91,8 +92,8 @@ function StatusCard({ info, onRetry }: { info: TabInfo; onRetry: (tabId: number)
       <div className="card warn">
         {P.noScript}
         <button className="btn" onClick={async () => {
-          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-          if (tab?.id) { await chrome.tabs.reload(tab.id); window.close(); }
+          const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
+          if (tab?.id) { await ext.tabs.reload(tab.id); window.close(); }
         }}>{P.reloadTab}</button>
       </div>
     );
@@ -183,7 +184,7 @@ function App() {
   }, []);
 
   const retry = async (tabId: number) => {
-    await chrome.tabs.sendMessage(tabId, { type: 'kalima:reload' }).catch(() => {});
+    await ext.tabs.sendMessage(tabId, { type: 'kalima:reload' }).catch(() => {});
     setInfo(await queryTab());
   };
 
@@ -255,7 +256,7 @@ function App() {
       </label>
       <button className="link" onClick={openOptions}>{P.settingsLink}</button>
 
-      <footer>{P.footer(chrome.runtime.getManifest().version)}</footer>
+      <footer>{P.footer(ext.runtime.getManifest().version)}</footer>
     </main>
   );
 }

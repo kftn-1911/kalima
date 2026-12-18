@@ -6,13 +6,17 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:chrome": "node scripts/build.mjs --target=chrome --out=dist",
+    "build:firefox": "node scripts/build.mjs --target=firefox --out=dist-firefox",
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "node scripts/e2e.mjs",
     "a11y": "node scripts/a11y.mjs",
-    "check": "npm run typecheck && npm test && npm run build",
-    "package": "node scripts/package.mjs"
+    "check": "npm run typecheck && npm test && npm run build && npm run build:firefox",
+    "package": "node scripts/package.mjs",
+    "package:chrome": "node scripts/package.mjs --target=chrome",
+    "package:firefox": "node scripts/package.mjs --target=firefox"
   },
   "devDependencies": {
     "@types/chrome": "^0.0.300",

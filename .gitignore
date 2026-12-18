@@ -7,3 +7,5 @@ dist/
 .env.*
 # Never commit API credentials. Kalima stores the Google Cloud key in chrome.storage.local only.
 release/
+
+dist-firefox/

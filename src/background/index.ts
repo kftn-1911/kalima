@@ -1,8 +1,9 @@
 /**
- * Background service worker. Event-driven: Chrome starts it for a message and stops it when idle,
+ * Background service worker. Event-driven: the browser starts it for a message and stops it when idle,
  * so it costs nothing while you are not watching videos.
  * It is the only place that reads the Google API key and talks to Google (free web address or Cloud API).
  */
+import { ext, extensionOrigin } from '../shared/extension-api';
 import { errorText, KEY_VERSION_STORAGE_KEY, type BackgroundRequest, type TranslateResult, type TranslationInfo } from '../shared/translation-types';
 import { TranslationError } from './google';
 import { lookupDefinition } from './dictionary';
@@ -20,11 +21,12 @@ const MAX_TEXT_LENGTH = 1000;
  * Content scripts report the web page's URL/origin (youtube.com); extension pages report our own
  * origin. (sender.tab can't be used: the options page in a tab has one too.)
  */
-export function fromExtensionPage(sender: chrome.runtime.MessageSender, extensionId = chrome.runtime.id): boolean {
-  const own = `chrome-extension://${extensionId}`;
-  return sender.id === extensionId
+export function fromExtensionPage(sender: { id?: string; url?: string; origin?: string }, extensionId = ext.runtime?.id): boolean {
+  const id = extensionId ?? ext.runtime?.id;
+  const own = extensionOrigin() || (id ? `chrome-extension://${id}` : '');
+  return sender.id === id
     && (sender.origin ? sender.origin === own : true)
-    && !!sender.url && sender.url.startsWith(`${own}/`);
+    && !!sender.url && !!own && sender.url.startsWith(`${own}/`);
 }
 
 function toError(e: unknown): TranslateResult {
@@ -63,10 +65,10 @@ export function storageErrorMessage(e: unknown): string {
 }
 
 async function bumpKeyVersion() {
-  await chrome.storage.local.set({ [KEY_VERSION_STORAGE_KEY]: Date.now() });
+  await ext.storage.local.set({ [KEY_VERSION_STORAGE_KEY]: Date.now() });
 }
 
-async function handle(msg: BackgroundRequest, sender: chrome.runtime.MessageSender): Promise<unknown> {
+async function handle(msg: BackgroundRequest, sender: { id?: string; url?: string; origin?: string }): Promise<unknown> {
   switch (msg.type) {
     case 'kalima:translate': {
       if (!Array.isArray(msg.texts) || msg.texts.length > MAX_TEXTS_PER_MESSAGE || msg.texts.some((t) => typeof t !== 'string' || t.length > MAX_TEXT_LENGTH)) {
@@ -90,7 +92,7 @@ async function handle(msg: BackgroundRequest, sender: chrome.runtime.MessageSend
       } satisfies TranslationInfo;
     }
     case 'kalima:openOptions':
-      await chrome.runtime.openOptionsPage();
+      await ext.runtime.openOptionsPage();
       return true;
 
     case 'kalima:lookupWord': {
@@ -131,7 +133,7 @@ async function handle(msg: BackgroundRequest, sender: chrome.runtime.MessageSend
       return lookupDefinition(String(msg.word ?? ''));
     case 'kalima:openDashboard': {
       const hash = msg.word ? `#word=${encodeURIComponent(normalizeWordId(String(msg.word)))}` : '';
-      await chrome.tabs.create({ url: chrome.runtime.getURL(`dashboard.html${hash}`) });
+      await ext.tabs.create({ url: ext.runtime.getURL(`dashboard.html${hash}`) });
       return true;
     }
   }
@@ -167,7 +169,7 @@ async function handle(msg: BackgroundRequest, sender: chrome.runtime.MessageSend
 // Messages are written in the interface language the user chose. The worker can be restarted at any time,
 // so the setting is read before every message (a cheap local read).
 
-chrome.runtime.onMessage.addListener((msg: BackgroundRequest, sender, sendResponse) => {
+ext.runtime.onMessage.addListener((msg: BackgroundRequest, sender: { id?: string; url?: string; origin?: string }, sendResponse: (v: unknown) => void) => {
   if (!msg || typeof msg.type !== 'string' || !msg.type.startsWith('kalima:')) return false;
   loadSettings().then((s) => setLang(s.uiLanguage)).then(() => handle(msg, sender)).then(sendResponse, (e) => {
     if (msg.type === 'kalima:translate' || msg.type === 'kalima:testKey') sendResponse(toError(e));
@@ -179,7 +181,7 @@ chrome.runtime.onMessage.addListener((msg: BackgroundRequest, sender, sendRespon
   return true; // async response
 });
 
-chrome.runtime.onInstalled.addListener((details) => {
+ext.runtime.onInstalled.addListener((details) => {
   // First install: open settings so the API key can be added right away.
-  if (details.reason === 'install') void chrome.runtime.openOptionsPage();
+  if (details.reason === 'install') void ext.runtime.openOptionsPage();
 });
