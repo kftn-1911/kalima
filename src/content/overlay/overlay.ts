@@ -6,6 +6,7 @@
 import type { Settings } from '../../shared/settings';
 import type { WordStatus } from '../../shared/vocab';
 import { tokenize } from '../tokenize';
+import type { StudyLang } from '../../shared/languages';
 import { OVERLAY_CSS } from './styles';
 import { WordCard, type CardActions } from './word-card';
 import { dir, getLang, t } from '../../shared/i18n';
@@ -48,6 +49,8 @@ export class SubtitleOverlay {
   private currentText: string | null = null;
   private selected: HTMLElement | null = null;
   private statuses: Record<string, WordStatus> = {};
+  /** Language of the top (original) subtitle line. */
+  private lang: StudyLang = 'en';
   private card: WordCard;
   private hoverTimer = 0;
   private closeTimer = 0;
@@ -135,6 +138,17 @@ export class SubtitleOverlay {
     if (st) span.classList.add(`s-${st}`);
   }
 
+  /** Language of the original subtitles: how lines are split into words, and the line's lang attribute. */
+  setLanguage(lang: StudyLang) {
+    if (lang === this.lang) return;
+    this.lang = lang;
+    this.enLine.lang = lang;
+    this.card.setLanguage(lang);
+    const text = this.currentText;
+    this.currentText = null;
+    this.setEnglish(text);
+  }
+
   setEnglish(text: string | null) {
     if (text === this.currentText) return;
     this.currentText = text;
@@ -144,7 +158,7 @@ export class SubtitleOverlay {
     if (this.card.isOpen && !this.card.isPinned) this.card.close();
     const frag = document.createDocumentFragment();
     if (text) {
-      for (const t of tokenize(text)) {
+      for (const t of tokenize(text, this.lang)) {
         if (t.word) {
           const span = el('span', 'w');
           span.textContent = t.text;

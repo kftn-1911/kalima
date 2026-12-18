@@ -47,7 +47,8 @@ export function parseDictionaryResponse(word: string, json: unknown): Dictionary
   return { word, phonetic, audioUrl, meanings };
 }
 
-export type DefineResult = { ok: true; entry: DictionaryEntry | null } | { ok: false; message: string };
+/** `unsupported`: no dictionary for the word's language (only English has definitions). */
+export type DefineResult = { ok: true; entry: DictionaryEntry | null; unsupported?: boolean } | { ok: false; message: string };
 
 export async function lookupDefinition(word: string, fetchImpl: typeof fetch = fetch, now = Date.now()): Promise<DefineResult> {
   const key = word.trim().toLowerCase();

@@ -9,14 +9,16 @@ import { dbClear, dbCount, dbDelete, dbGet, dbGetMany, dbIncrement, dbPut, dbPut
 import { googleTranslate, makeBatches, TranslationError } from './google';
 import { FREE_MAX_CHARS, FREE_MAX_SEGMENTS, freeTranslate } from './google-free';
 import type { TranslationMode } from '../shared/translation-types';
+import { languageInfo, type StudyLang } from '../shared/languages';
 
-const SOURCE = 'en';
+const SOURCE: StudyLang = 'en';
 const TARGET = 'ar';
 const KEY_NAME = 'googleApiKey';
 const MODE_NAME = 'translationMode';
 
 export const normalizeText = (s: string) => s.replace(/\s+/g, ' ').trim();
-const cacheKey = (text: string) => `${SOURCE}>${TARGET}:${text}`;
+/** English keys are unchanged since v0.1 ("en>ar:…"), so existing caches stay valid. */
+const cacheKey = (text: string, from: StudyLang = SOURCE) => `${from}>${TARGET}:${text}`;
 export const monthKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
 export async function getApiKey(): Promise<string | null> {
@@ -39,18 +41,21 @@ export const charsThisMonth = async () => (await dbGet<number>(STORES.usage, mon
 
 const inFlight = new Map<string, Promise<string>>();
 
-export async function translateTexts(texts: string[], fetchImpl: typeof fetch = fetch): Promise<string[]> {
+/** Translates lines from `from` (the language being studied; English by default) to Arabic. */
+export async function translateTexts(texts: string[], fetchImpl: typeof fetch = fetch, from: StudyLang = SOURCE): Promise<string[]> {
+  const source = languageInfo(from).google;
+  const key = (t: string) => cacheKey(t, from);
   const norm = texts.map(normalizeText);
   const unique = [...new Set(norm.filter(Boolean))];
   const result = new Map<string, string>();
 
-  const cached = await dbGetMany<CachedTranslation>(STORES.translations, unique.map(cacheKey));
+  const cached = await dbGetMany<CachedTranslation>(STORES.translations, unique.map(key));
   const toFetch: string[] = [];
   const waiting: Promise<void>[] = [];
   unique.forEach((t, i) => {
     const hit = cached[i];
     if (hit) result.set(t, hit.text);
-    else if (inFlight.has(t)) waiting.push(inFlight.get(t)!.then((v) => { result.set(t, v); }));
+    else if (inFlight.has(key(t))) waiting.push(inFlight.get(key(t))!.then((v) => { result.set(t, v); }));
     else toFetch.push(t);
   });
 
@@ -61,27 +66,27 @@ export async function translateTexts(texts: string[], fetchImpl: typeof fetch = 
     for (const t of toFetch) {
       const p = new Promise<string>((resolve, reject) => deferred.set(t, { resolve, reject }));
       p.catch(() => {}); // waiters get the error through their own await
-      inFlight.set(t, p);
+      inFlight.set(key(t), p);
     }
     try {
       const mode = await getMode();
-      const key = mode === 'cloud' ? await getApiKey() : null;
-      if (mode === 'cloud' && !key) throw new TranslationError('no-key', 'No Google Cloud API key saved.');
+      const apiKey = mode === 'cloud' ? await getApiKey() : null;
+      if (mode === 'cloud' && !apiKey) throw new TranslationError('no-key', 'No Google Cloud API key saved.');
       const batches = mode === 'cloud' ? makeBatches(toFetch) : makeBatches(toFetch, FREE_MAX_SEGMENTS, FREE_MAX_CHARS);
       for (const batch of batches) {
-        const translated = key
-          ? await googleTranslate(key, batch, TARGET, SOURCE, fetchImpl)
-          : await freeTranslate(batch, TARGET, SOURCE, fetchImpl);
+        const translated = apiKey
+          ? await googleTranslate(apiKey, batch, TARGET, source, fetchImpl)
+          : await freeTranslate(batch, TARGET, source, fetchImpl);
         const now = Date.now();
         batch.forEach((t, i) => { result.set(t, translated[i]); deferred.get(t)!.resolve(translated[i]); });
-        await dbPutMany(STORES.translations, batch.map((t, i) => [cacheKey(t), { text: translated[i], at: now } satisfies CachedTranslation]));
-        if (key) await dbIncrement(STORES.usage, monthKey(), batch.reduce((n, t) => n + t.length, 0)); // billed chars only
+        await dbPutMany(STORES.translations, batch.map((t, i) => [key(t), { text: translated[i], at: now } satisfies CachedTranslation]));
+        if (apiKey) await dbIncrement(STORES.usage, monthKey(), batch.reduce((n, t) => n + t.length, 0)); // billed chars only
       }
     } catch (e) {
       for (const d of deferred.values()) d.reject(e); // no-op for lines already resolved
       throw e;
     } finally {
-      for (const t of toFetch) inFlight.delete(t);
+      for (const t of toFetch) inFlight.delete(key(t));
     }
   }
   await Promise.all(waiting);

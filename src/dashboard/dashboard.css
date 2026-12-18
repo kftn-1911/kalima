@@ -254,3 +254,6 @@ select { background: var(--panel); border: 1px solid var(--line); border-radius:
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
 html[lang=ar] body { line-height: 1.65; }
+
+/* Language of the list, review and statistics (each language is kept separately). */
+.lang-select { background: var(--panel); color: var(--text, inherit); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; font: inherit; font-weight: 600; }

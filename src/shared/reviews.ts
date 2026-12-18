@@ -3,7 +3,13 @@
  */
 import { openDb, promisify, STORES, txDone } from './db';
 import { applyReview, DAY_MS, dayKey, endOfDay, startOfDay, type ReviewResult } from './srs';
-import { normalizeWordId, VOCAB_VERSION_STORAGE_KEY, type ReviewRecord, type VocabWord } from './vocab';
+import { normalizeWordId, VOCAB_VERSION_STORAGE_KEY, wordLang, type ReviewRecord, type VocabWord } from './vocab';
+import { langOfId, type StudyLang } from './languages';
+
+/** One language's words: each language has its own list, review queue and statistics. */
+export const wordsIn = (words: VocabWord[], lang: StudyLang) => words.filter((w) => wordLang(w) === lang);
+/** One language's review answers (the language is part of the word id). */
+export const reviewsIn = (reviews: ReviewRecord[], lang: StudyLang) => reviews.filter((r) => langOfId(r.wordId) === lang);
 
 async function notifyChanged() {
   try { await chrome.storage.local.set({ [VOCAB_VERSION_STORAGE_KEY]: Date.now() }); } catch { /* tests */ }

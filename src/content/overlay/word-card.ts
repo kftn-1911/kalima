@@ -1,5 +1,5 @@
 /**
- * The word card shown above a subtitle word: Arabic translation, a short English definition,
+ * The word card shown above a subtitle word: Arabic translation, a short English definition (English only),
  * pronunciation, and Save / Known / Don't Learn / Details.
  * Hovering shows it as a preview; clicking pins it. All text is set with textContent.
  */
@@ -7,6 +7,7 @@ import type { DefineResult } from '../../background/dictionary';
 import type { LookupResult } from '../../shared/translation-types';
 import { statusLabel, type VocabWord, type WordStatus } from '../../shared/vocab';
 import { dir, getLang, posLabel, t } from '../../shared/i18n';
+import type { StudyLang } from '../../shared/languages';
 
 export interface CardTarget {
   /** Normalized word id (lower case). */
@@ -53,6 +54,7 @@ export class WordCard {
   /** The record just removed, while "Undo" is offered. */
   private undoable: VocabWord | null = null;
   private busy = false;
+  private lang: StudyLang = 'en';
 
   constructor(private actions: CardActions, private onClose: () => void) {
     this.el = div('card');
@@ -133,7 +135,14 @@ export class WordCard {
 
     this.actions.define(target.id).then((d) => {
       if (seq !== this.seq) return;
-      if (d.ok && d.entry) {
+      this.defEl.dir = 'ltr';
+      this.defEl.lang = this.lang;
+      if (d.ok && d.unsupported) {
+        // No dictionary for this language: say so instead of leaving an empty space.
+        this.defEl.dir = dir();
+        this.defEl.lang = getLang();
+        this.defEl.textContent = t().card.noDictionary;
+      } else if (d.ok && d.entry) {
         this.phonEl.textContent = d.entry.phonetic ?? '';
         const m = d.entry.meanings[0];
         const pos = span('pos');
@@ -145,6 +154,12 @@ export class WordCard {
         this.defEl.textContent = d.ok ? '' : d.message;
       }
     }, () => {});
+  }
+
+  /** Language of the words shown in the card (the studied language). */
+  setLanguage(lang: StudyLang) {
+    this.lang = lang;
+    this.wordEl.lang = lang;
   }
 
   pin() { if (this.isOpen) this.pinned = true; }

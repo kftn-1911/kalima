@@ -250,7 +250,7 @@ Every failure ends in a visible, specific message; nothing fails silently and no
 
 | Where | What you see |
 |---|---|
-| Captions | Status in the player and the popup: no English captions / live broadcast / not started / could not load (with Retry) |
+| Captions | Status in the player and the popup: no captions in the studied language / live broadcast / not started / could not load (with Retry) |
 | Translation | The Arabic line shows the classified Google error (no key, invalid key, API disabled, billing, restrictions, quota, network); quota and network errors retry after 20 s |
 | Word card | Translation or dictionary errors inside the card; a failed save shows “Not saved: …” |
 | Database (worker) | Vocabulary/history errors are returned as readable messages (e.g. disk full), not as translation errors |
@@ -276,7 +276,7 @@ focusable days, tooltips and a table view. Arabic text is marked `lang="ar" dir=
 Subtitle words inside the YouTube player are mouse/touch targets (YouTube owns keyboard focus there).
 
 ## Known limits
-- Videos with no English captions at all (neither uploaded nor auto-generated) can't be subtitled:
+- Videos with no captions in the studied language at all (neither uploaded nor auto-generated) can't be subtitled:
   Kalima has no speech recognition.
 - Live broadcasts (while live), Shorts in the Shorts player, embedded players on other sites, `m.youtube.com`
   and YouTube Music are not supported (see the table in the README).

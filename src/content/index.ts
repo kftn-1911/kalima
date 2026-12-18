@@ -1,15 +1,16 @@
 ﻿/**
  * Content script entry (isolated world). Detects YouTube watch pages, including YouTube's
- * in-page navigation, loads the English caption track, and drives the overlay.
+ * in-page navigation, loads the caption track of the language being studied, and drives the overlay.
  */
 import { PageBridge } from './bridge';
 import { loadCues } from './captions/loader';
-import { getVideoId, pickEnglishTrack } from './captions/tracks';
+import { getVideoId, pickTrack } from './captions/tracks';
 import { SubtitleOverlay } from './overlay/overlay';
 import { SubtitleSync, findCurrentOrNextIndex } from './sync';
 import { CueTranslator } from './cue-translator';
 import { KEY_VERSION_STORAGE_KEY, type LookupResult, type TranslateResult } from '../shared/translation-types';
-import { normalizeWordId, VOCAB_VERSION_STORAGE_KEY, type VocabWord, type WordStatus } from '../shared/vocab';
+import { VOCAB_VERSION_STORAGE_KEY, type VocabWord, type WordStatus } from '../shared/vocab';
+import { bareWord, langOfId, wordKey, type StudyLang } from '../shared/languages';
 import type { DefineResult } from '../background/dictionary';
 import type { CardActions, CardTarget } from './overlay/word-card';
 import { tokenize } from './tokenize';
@@ -28,7 +29,12 @@ class Controller {
   private sync: SubtitleSync | null = null;
   private translator: CueTranslator | null = null;
   private currentIndex = -1;
+  /** Statuses of every saved word, by stored id (all languages). */
+  private allStatuses: Record<string, WordStatus> = {};
+  /** Statuses of the studied language's words, by plain word (what subtitle tokens carry). */
   private wordStatuses: Record<string, WordStatus> = {};
+  /** Language of the subtitles being shown (the studied language when the video was loaded). */
+  private lang: StudyLang = 'en';
   private encounterQueue: string[] = [];
   private encounterTimer = 0;
   private abort: AbortController | null = null;
@@ -93,7 +99,8 @@ class Controller {
 
   private onSettings(s: Settings) {
     const wasEnabled = this.settings.enabled;
-    const langChanged = s.uiLanguage !== this.settings.uiLanguage;
+    // A new interface language rebuilds the texts; a new studied language loads that language's captions.
+    const langChanged = s.uiLanguage !== this.settings.uiLanguage || s.studyLanguage !== this.settings.studyLanguage;
     this.settings = s;
     setLang(s.uiLanguage);
     if (langChanged && s.enabled && wasEnabled) { this.teardown(); this.videoId = null; this.route(); return; } // rebuild texts
@@ -122,7 +129,9 @@ class Controller {
     const abort = new AbortController();
     this.abort = abort;
     this.videoId = videoId;
-    this.setState('loading', t().overlay.loading);
+    this.lang = this.settings.studyLanguage;
+    this.localizeStatuses();
+    this.setState('loading', t().overlay.loading(this.lang));
 
     try {
       const player = await waitFor(() => document.getElementById('movie_player'), abort.signal);
@@ -130,10 +139,11 @@ class Controller {
         card: this.cardActions(),
         onErrorClick: () => { void chrome.runtime.sendMessage({ type: 'kalima:openOptions' }).catch(() => {}); },
       });
+      this.overlay.setLanguage(this.lang);
       this.overlay.setWordStatuses(this.wordStatuses);
       this.overlay.applySettings(this.settings);
       this.overlay.mount(player);
-      this.overlay.showStatus(t().overlay.loading, 0);
+      this.overlay.showStatus(t().overlay.loading(this.lang), 0);
 
       const data = await this.waitForPlayerData(videoId, abort.signal);
       this.title = data.title;
@@ -146,10 +156,10 @@ class Controller {
         this.overlay.showStatus(data.live ? t().overlay.liveShort : t().overlay.upcomingShort, 5000);
         return;
       }
-      const track = pickEnglishTrack(data.tracks);
+      const track = pickTrack(data.tracks, this.lang);
       if (!track) {
-        this.setState('no-captions', t().overlay.noCaptions);
-        this.overlay.showStatus(t().overlay.noCaptionsShort, 5000);
+        this.setState('no-captions', t().overlay.noCaptions(this.lang));
+        this.overlay.showStatus(t().overlay.noCaptionsShort(this.lang), 5000);
         return;
       }
       this.track = track;
@@ -160,7 +170,8 @@ class Controller {
       this.setState('ready', null);
       this.updateNativeCaptionHiding();
       this.overlay.showStatus(t().overlay.ready(track.kind === 'asr'), 2500);
-      this.translator = new CueTranslator(this.cues, sendTranslate, () => this.render(this.currentIndex));
+      const from = this.lang;
+      this.translator = new CueTranslator(this.cues, (texts) => sendTranslate(texts, from), () => this.render(this.currentIndex));
       this.sync = new SubtitleSync(video, this.cues, (i, ms) => this.onCue(i, ms));
     } catch (err) {
       if (abort.signal.aborted) return;
@@ -194,14 +205,25 @@ class Controller {
 
   private async refreshWordStatuses() {
     try {
-      this.wordStatuses = ((await chrome.runtime.sendMessage({ type: 'kalima:getWordStatuses' })) as Record<string, WordStatus>) ?? {};
-      this.overlay?.setWordStatuses(this.wordStatuses);
+      this.allStatuses = ((await chrome.runtime.sendMessage({ type: 'kalima:getWordStatuses' })) as Record<string, WordStatus>) ?? {};
+      this.localizeStatuses();
     } catch { /* extension reloaded; the tab needs a reload */ }
   }
 
+  /** Keeps only the studied language's words, keyed by plain word, and shows them in the subtitles. */
+  private localizeStatuses() {
+    const local: Record<string, WordStatus> = {};
+    for (const [id, st] of Object.entries(this.allStatuses)) if (langOfId(id) === this.lang) local[bareWord(id)] = st;
+    this.wordStatuses = local;
+    this.overlay?.setWordStatuses(local);
+  }
+
+  /** Stored id of a plain word in the language being shown. */
+  private key(word: string) { return wordKey(word, this.lang); }
+
   /** Saved words seen in a displayed line count as encounters ("frequency" in the dashboard). */
   private countEncounters(text: string) {
-    for (const t of tokenize(text)) if (t.word && this.wordStatuses[t.word]) this.encounterQueue.push(t.word);
+    for (const t of tokenize(text, this.lang)) if (t.word && this.wordStatuses[t.word]) this.encounterQueue.push(this.key(t.word));
     if (this.encounterQueue.length && !this.encounterTimer) {
       this.encounterTimer = window.setTimeout(() => this.flushEncounters(), 15_000);
     }
@@ -217,25 +239,25 @@ class Controller {
 
   private cardActions(): CardActions {
     return {
-      lookup: (word, count) => send<LookupResult>({ type: 'kalima:lookupWord', word, count }),
-      define: (word) => send<DefineResult>({ type: 'kalima:define', word }),
+      lookup: (word, count) => send<LookupResult>({ type: 'kalima:lookupWord', word, count, lang: this.lang }),
+      define: (word) => send<DefineResult>({ type: 'kalima:define', word, lang: this.lang }),
       setStatus: (target, status, translation) => this.saveWord(target, status, translation),
-      openDetails: (id) => { void chrome.runtime.sendMessage({ type: 'kalima:openDashboard', word: id }).catch(() => {}); },
+      openDetails: (id) => { void chrome.runtime.sendMessage({ type: 'kalima:openDashboard', word: this.key(id) }).catch(() => {}); },
       remove: async (id) => {
-        const res = await send<{ ok: boolean; removed?: VocabWord | null; message?: string }>({ type: 'kalima:removeWord', word: id });
+        const res = await send<{ ok: boolean; removed?: VocabWord | null; message?: string }>({ type: 'kalima:removeWord', word: this.key(id) });
         if (!res?.ok) throw new Error(res?.message || t().overlay.notSaved);
-        delete this.wordStatuses[id];
-        this.overlay?.setWordStatuses({ ...this.wordStatuses }); // color goes away right away
+        delete this.allStatuses[this.key(id)];
+        this.localizeStatuses(); // color goes away right away
         return res.removed ?? null;
       },
       restore: async (word) => {
         const res = await send<{ ok: boolean; word?: VocabWord; message?: string }>({ type: 'kalima:restoreWord', word });
         if (!res?.ok || !res.word) throw new Error(res?.message || t().overlay.notSaved);
-        this.wordStatuses[res.word.id] = res.word.status;
-        this.overlay?.setWordStatuses({ ...this.wordStatuses });
+        this.allStatuses = { ...this.allStatuses, [res.word.id]: res.word.status };
+        this.localizeStatuses();
         return res.word;
       },
-      speak: (word) => speak(word),
+      speak: (word) => speak(word, this.lang),
     };
   }
 
@@ -248,6 +270,7 @@ class Controller {
       type: 'kalima:saveWord',
       input: {
         word: target.text,
+        lang: this.lang,
         translation,
         status,
         context: this.videoId ? {
@@ -260,8 +283,8 @@ class Controller {
       },
     });
     if (!res?.ok || !res.word) throw new Error(res?.message || t().overlay.notSaved);
-    this.wordStatuses = { ...this.wordStatuses, [normalizeWordId(target.text)]: status };
-    this.overlay?.setWordStatuses(this.wordStatuses);
+    this.allStatuses = { ...this.allStatuses, [res.word.id]: status };
+    this.localizeStatuses();
     return res.word;
   }
 
@@ -333,9 +356,9 @@ async function send<T>(msg: unknown): Promise<T> {
   }
 }
 
-async function sendTranslate(texts: string[]): Promise<TranslateResult> {
+async function sendTranslate(texts: string[], from: StudyLang): Promise<TranslateResult> {
   try {
-    const res = (await chrome.runtime.sendMessage({ type: 'kalima:translate', texts })) as TranslateResult | undefined;
+    const res = (await chrome.runtime.sendMessage({ type: 'kalima:translate', texts, from })) as TranslateResult | undefined;
     return res ?? { ok: false, error: { code: 'unknown', message: t().overlay.noResponse } };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

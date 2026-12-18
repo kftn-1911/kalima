@@ -2,15 +2,17 @@
 import { speak } from '../shared/speech';
 import { splitForHighlight } from './model';
 import { t } from '../shared/i18n';
+import { bareWord, type StudyLang } from '../shared/languages';
 
-export function Highlighted({ sentence, wordId }: { sentence: string; wordId: string }) {
-  return <>{splitForHighlight(sentence, wordId).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</>;
+/** A sentence with the word marked. `wordId` is the stored id (any language). */
+export function Highlighted({ sentence, wordId, lang = 'en' }: { sentence: string; wordId: string; lang?: StudyLang }) {
+  return <>{splitForHighlight(sentence, bareWord(wordId), lang).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export function SpeakButton({ text, big }: { text: string; big?: boolean }) {
+export function SpeakButton({ text, big, lang = 'en' }: { text: string; big?: boolean; lang?: StudyLang }) {
   return (
     <button className={`icon-btn ${big ? 'big' : ''}`} title={`${t().card.pronounce}: ${text}`} aria-label={`${t().card.pronounce}: ${text}`}
-      onClick={(e) => { e.stopPropagation(); speak(text); }}>🔊</button>
+      onClick={(e) => { e.stopPropagation(); speak(text, lang); }}>🔊</button>
   );
 }
 

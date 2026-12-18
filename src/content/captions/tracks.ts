@@ -1,22 +1,32 @@
-/** Choosing an English caption track and recognizing caption URLs. Pure functions. */
+/** Choosing a caption track in the studied language and recognizing caption URLs. Pure functions. */
 import type { CaptionTrack } from '../../shared/types';
+import { captionIsLang, type StudyLang } from '../../shared/languages';
 
-const isEnglish = (code: string) => /^en(-|$)/i.test(code);
+/** Main variant of each language, preferred over regional ones ("en-US" over "en-IN", "pt-BR" over "pt-PT"). */
+const MAIN_VARIANT: Partial<Record<StudyLang, RegExp>> = {
+  en: /^en(-(US|GB))?$/i,
+  pt: /^pt(-BR)?$/i,
+  es: /^es(-(ES|419|MX))?$/i,
+  zh: /^zh(-(Hans|CN))?$/i,
+};
 
 /**
- * Prefers uploaded English captions (usually better punctuated and timed) over auto-generated ones,
- * and plain "en" / "en-US" / "en-GB" over other English variants.
+ * Picks the caption track of the language being studied. Prefers uploaded captions (usually better punctuated
+ * and timed) over auto-generated ones, and the plain / main variant of the language over regional ones.
  */
-export function pickEnglishTrack(tracks: CaptionTrack[]): CaptionTrack | null {
-  const english = tracks.filter((t) => isEnglish(t.languageCode));
-  if (!english.length) return null;
+export function pickTrack(tracks: CaptionTrack[], lang: StudyLang = 'en'): CaptionTrack | null {
+  const mine = tracks.filter((t) => captionIsLang(t.languageCode, lang));
+  if (!mine.length) return null;
+  const main = MAIN_VARIANT[lang] ?? new RegExp(`^${lang}$`, 'i');
   const score = (t: CaptionTrack) =>
     (t.kind === 'asr' ? 0 : 100)
-    + (/^en(-(US|GB))?$/i.test(t.languageCode) ? 10 : 0)
+    + (main.test(t.languageCode) ? 10 : 0)
     // Tracks named e.g. "English - CC1" or with a vssId starting "." are the main uploaded track.
     + (t.vssId?.startsWith('.') ? 5 : 0);
-  return [...english].sort((a, b) => score(b) - score(a))[0];
+  return [...mine].sort((a, b) => score(b) - score(a))[0];
 }
+
+export const pickEnglishTrack = (tracks: CaptionTrack[]) => pickTrack(tracks, 'en');
 
 /** The video id of a watch page URL, or null for any other YouTube page. */
 export function getVideoId(href: string): string | null {
@@ -60,18 +70,20 @@ export function parseTimedtextUrl(url: string): TimedtextInfo | null {
   }
 }
 
-/** True when a captured caption response is the English track we want for this video. */
+/** True when a captured caption response is the track we want for this video. */
 export function matchesTrack(url: string, videoId: string, track: CaptionTrack): boolean {
   const info = parseTimedtextUrl(url);
   if (!info || info.videoId !== videoId || info.translated || !info.lang) return false;
   return info.lang === track.languageCode && info.asr === (track.kind === 'asr');
 }
 
-/** Looser match used as a fallback: any original-language English track of this video. */
-export function isEnglishCaptionFor(url: string, videoId: string): boolean {
+/** Looser match used as a fallback: any original (not machine-translated) track of this video in the language. */
+export function isCaptionFor(url: string, videoId: string, lang: StudyLang = 'en'): boolean {
   const info = parseTimedtextUrl(url);
-  return !!info && info.videoId === videoId && !info.translated && !!info.lang && isEnglish(info.lang);
+  return !!info && info.videoId === videoId && !info.translated && !!info.lang && captionIsLang(info.lang, lang);
 }
+
+export const isEnglishCaptionFor = (url: string, videoId: string) => isCaptionFor(url, videoId, 'en');
 
 export function withFormat(url: string, fmt: string): string {
   const u = new URL(url, 'https://www.youtube.com');

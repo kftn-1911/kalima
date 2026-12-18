@@ -171,7 +171,7 @@ export function groupWords(words: TimedWord[]): Cue[] {
 
   const flush = () => {
     if (!cur.length) return;
-    cues.push({ start: cur[0].start, end: cur[cur.length - 1].end, text: cur.map((w) => w.text).join(' ') });
+    cues.push({ start: cur[0].start, end: cur[cur.length - 1].end, text: joinWords(cur.map((w) => w.text)) });
     cur = [];
   };
 
@@ -198,4 +198,17 @@ export function groupWords(words: TimedWord[]): Cue[] {
     if (cues[i].end <= cues[i].start) cues[i].end = cues[i].start + 1;
   }
   return cues;
+}
+
+// Japanese and Chinese are written without spaces between words.
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
+
+/** Joins auto-generated word pieces: a space between words, none between two CJK pieces. */
+export function joinWords(parts: string[]): string {
+  let out = '';
+  for (const p of parts) {
+    if (out && !(CJK.test(out[out.length - 1]) && CJK.test(p[0]))) out += ' ';
+    out += p;
+  }
+  return out;
 }

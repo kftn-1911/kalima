@@ -161,12 +161,31 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works and why.
 | 4 Learning | SM-2 review (English first → reveal Arabic → remembered / forgot), review history, due-date sorting, daily statistics | **Done** |
 | 5 Polish | Shorts / live / missing-caption handling, clear error messages, scale tests and a cheaper status lookup, accessibility audit and fixes, encoding & credential guards, manual test checklist | **Done** |
 | After release | Arabic interface (RTL, default), free Google Translate mode, status colors, remove with undo, release zip (`npm run package`) | **Done** |
+| Languages | Study French, Spanish, German, Italian, Portuguese, Turkish, Russian, Japanese, Korean or Chinese as well as English; a separate vocabulary, review queue and statistics per language | **Done** |
+
+## Studying other languages
+
+English is the default. Under *Language I'm learning* in the popup you can choose French, Spanish, German, Italian,
+Portuguese, Turkish, Russian, Japanese, Korean or Chinese instead:
+
+- Kalima shows the video's captions in that language (when the video has them) and translates them from that
+  language to Arabic with Google Translate.
+- **Each language has its own vocabulary.** Saved words are stored under their language, so French *pain* (bread)
+  and English *pain* are different words. The vocabulary page has a language selector; the list, review and
+  statistics follow it. A full backup contains every language; CSV exports have a `language` column.
+- Words are split with the browser's own word segmentation (`Intl.Segmenter`), which also handles Japanese and
+  Chinese (no spaces). French and Italian elisions are split off (*l'école* → *école*).
+- Pronunciation uses a browser voice of the word's language.
+- Dictionary definitions are English-only (dictionaryapi.dev); for other languages the card shows the Arabic
+  translation and says so.
+- Storage: English word ids are unchanged since v0.1, so existing vocabularies need no migration. Words of other
+  languages are stored as `<code>:<word>` (`fr:pain`) with a `lang` field. See `src/shared/languages.ts`.
 
 ## Interface language
 
 Kalima's own interface is **Arabic by default** (right-to-left): popup, settings, vocabulary, review, statistics,
 the word card and every message. English is available under *Interface language* in the popup or settings.
-Learning content stays English on purpose: subtitles, saved words and dictionary definitions (parts of speech
+Learning content stays in the language you study: subtitles and saved words; dictionary definitions are English (parts of speech
 also get an Arabic label). Shortcuts use physical keys, so **S** and **1 / 2** work with an Arabic keyboard layout;
 in review, ← / → point at the button on that side. All texts live in `src/shared/i18n.ts`; a unit test checks
 that Arabic and English offer exactly the same texts.
@@ -179,7 +198,7 @@ that Arabic and English offer exactly the same texts.
 | `youtube.com/live/…` **replays** of past streams | ✔ (normal captions once the stream has ended) |
 | A broadcast that is **live right now**, or a premiere that hasn't started | ✘ — the player shows why. YouTube publishes the full subtitle file only after the stream ends |
 | **Shorts** (`youtube.com/shorts/…`) | ✘ in the Shorts player — the popup offers **Open as a normal video**, where it works |
-| Videos with no English captions (uploaded or auto-generated) | ✘ — shown as “No English subtitles”; Kalima has no speech recognition |
+| Videos with no captions in the language you study (uploaded or auto-generated) | ✘ — shown as “No … subtitles for this video”; Kalima has no speech recognition |
 | Ads | Subtitles are hidden while an ad plays |
 | Miniplayer (after leaving the watch page) | Subtitles stop; they come back when you return to the video |
 | YouTube embedded in other sites, `m.youtube.com`, YouTube Music, youtube-nocookie.com | ✘ — not part of this extension's permissions |

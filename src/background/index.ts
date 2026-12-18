@@ -10,6 +10,9 @@ import { deleteWords, getStatusMap, getWord, normalizeWordId, recordEncounters, 
 import type { LookupResult } from '../shared/translation-types';
 import { setLang, t } from '../shared/i18n';
 import { loadSettings } from '../shared/settings';
+import { isStudyLang, wordKey, type StudyLang } from '../shared/languages';
+
+const langOf = (v: unknown): StudyLang => (isStudyLang(v) ? v : 'en');
 import { cachedCount, charsThisMonth, clearCache, getApiKey, getMode, monthKey, removeApiKey, saveApiKey, setMode, testKey, translateTexts } from './translator';
 
 const MAX_TEXTS_PER_MESSAGE = 200;
@@ -35,11 +38,12 @@ function toError(e: unknown): TranslateResult {
 
 function sanitizeSaveInput(raw: unknown): SaveWordInput | null {
   const r = raw as Partial<SaveWordInput> | null;
-  if (!r || typeof r.word !== 'string' || !/[A-Za-z]/.test(r.word) || r.word.length > 100) return null;
+  if (!r || typeof r.word !== 'string' || !/\p{L}/u.test(r.word) || r.word.length > 100) return null;
   if (!WORD_STATUSES.includes(r.status as never)) return null;
   const c = r.context;
   return {
     word: r.word,
+    lang: langOf(r.lang),
     translation: typeof r.translation === 'string' ? r.translation.slice(0, 500) : '',
     status: r.status!,
     context: c && typeof c.sentence === 'string' && typeof c.videoId === 'string' && /^[\w-]{1,64}$/.test(c.videoId)
@@ -73,7 +77,7 @@ async function handle(msg: BackgroundRequest, sender: chrome.runtime.MessageSend
         return { ok: false, error: { code: 'unknown', message: t().invalidRequest } } satisfies TranslateResult;
       }
       try {
-        return { ok: true, translations: await translateTexts(msg.texts) } satisfies TranslateResult;
+        return { ok: true, translations: await translateTexts(msg.texts, fetch, langOf(msg.from)) } satisfies TranslateResult;
       } catch (e) {
         return toError(e);
       }
@@ -95,11 +99,13 @@ async function handle(msg: BackgroundRequest, sender: chrome.runtime.MessageSend
 
     case 'kalima:lookupWord': {
       const word = String(msg.word ?? '').slice(0, 100);
-      const saved = (msg.count ? await recordLookup(word) : await getWord(word)) ?? null;
+      const lang = langOf(msg.lang);
+      const id = wordKey(word, lang);
+      const saved = (msg.count ? await recordLookup(id) : await getWord(id)) ?? null;
       let translation: string | null = saved?.translation || null;
       let error = null;
       if (!translation) {
-        try { [translation] = await translateTexts([word]); } catch (e) { const r = toError(e); if (!r.ok) error = r.error; }
+        try { [translation] = await translateTexts([word], fetch, lang); } catch (e) { const r = toError(e); if (!r.ok) error = r.error; }
       }
       return { translation, error, saved } satisfies LookupResult;
     }
@@ -128,6 +134,8 @@ async function handle(msg: BackgroundRequest, sender: chrome.runtime.MessageSend
       if (Array.isArray(msg.ids) && msg.ids.length) await recordEncounters(msg.ids.map(String).slice(0, 2000));
       return true;
     case 'kalima:define':
+      // The dictionary (dictionaryapi.dev) is English-only: other languages show the translation without a definition.
+      if (langOf(msg.lang) !== 'en') return { ok: true, entry: null, unsupported: true };
       return lookupDefinition(String(msg.word ?? ''));
     case 'kalima:openDashboard': {
       const hash = msg.word ? `#word=${encodeURIComponent(normalizeWordId(String(msg.word)))}` : '';

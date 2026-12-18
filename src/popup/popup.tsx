@@ -3,10 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { DEFAULT_SETTINGS, SETTINGS_LIMITS, loadSettings, onSettingsChanged, saveSettings, type Settings } from '../shared/settings';
 import type { TabStatus } from '../shared/types';
 import { getShortsId } from '../content/captions/tracks';
-import { getAllReviews, loadReviewPrefs, newIntroducedToday } from '../shared/reviews';
+import { getAllReviews, loadReviewPrefs, newIntroducedToday, reviewsIn, wordsIn } from '../shared/reviews';
 import { buildQueue } from '../shared/srs';
 import { getAllWords, statusLabel } from '../shared/vocab';
-import { applyToDocument, fmtNum, LANGS, setLang, t, type Lang } from '../shared/i18n';
+import { applyToDocument, fmtNum, langName, LANGS, setLang, t, type Lang } from '../shared/i18n';
+import { LANGUAGES, type StudyLang } from '../shared/languages';
 
 const COLORS = ['#ffffff', '#fde68a', '#a7f3d0', '#bae6fd', '#fbcfe8'];
 const AR_COLORS = ['#fcd34d', '#ffffff', '#a7f3d0', '#bae6fd', '#fda4af'];
@@ -17,14 +18,15 @@ const openOptions = () => { void chrome.runtime.openOptionsPage(); window.close(
 const openDashboard = (hash = '') => { void chrome.tabs.create({ url: chrome.runtime.getURL(`dashboard.html${hash}`) }); window.close(); };
 
 /** "My vocabulary" + "Review (N)": reads the local database directly (the popup is an extension page). */
-function VocabButtons() {
+/** Opens the vocabulary page; the review count is for the language being learned. */
+function VocabButtons({ lang }: { lang: StudyLang }) {
   const [due, setDue] = useState<number | null>(null);
   useEffect(() => {
     const now = Date.now();
     Promise.all([getAllWords(), getAllReviews(), loadReviewPrefs()])
-      .then(([w, r, p]) => setDue(buildQueue(w, now, { newPerDay: p.newPerDay, newDoneToday: newIntroducedToday(r, now) }).length))
+      .then(([w, r, p]) => setDue(buildQueue(wordsIn(w, lang), now, { newPerDay: p.newPerDay, newDoneToday: newIntroducedToday(reviewsIn(r, lang), now) }).length))
       .catch(() => setDue(null));
-  }, []);
+  }, [lang]);
   return (
     <div className="vocab-row">
       <button className="btn vocab-btn" onClick={() => openDashboard()}>{t().popup.myVocab}</button>
@@ -204,9 +206,20 @@ function App() {
 
       <StatusCard info={info} onRetry={retry} />
 
+      <section className="study">
+        <label className="lang-row study-row">
+          <span>{P.studyLanguage}</span>
+          <select value={settings.studyLanguage} disabled={off} aria-describedby="study-hint"
+            onChange={(e) => update({ studyLanguage: e.target.value as StudyLang })}>
+            {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{langName(l.code)}</option>)}
+          </select>
+        </label>
+        <p className="hint" id="study-hint">{P.studyHint}</p>
+      </section>
+
       <section>
         <h2>{P.subtitles}</h2>
-        <Toggle label={P.english} checked={settings.showEnglish} disabled={off} onChange={(v) => update({ showEnglish: v })} />
+        <Toggle label={P.english(settings.studyLanguage)} checked={settings.showEnglish} disabled={off} onChange={(v) => update({ showEnglish: v })} />
         <Toggle label={P.arabic} hint={P.arabicHint}
           checked={settings.showArabic} disabled={off} onChange={(v) => update({ showArabic: v })} />
         <Toggle label={P.hideNative} hint={P.hideNativeHint}
@@ -215,9 +228,9 @@ function App() {
 
       <section>
         <h2>{P.appearance}</h2>
-        <Slider label={P.enSize} value={settings.enFontSize} display={`${fmtNum(settings.enFontSize)}px`}
+        <Slider label={P.enSize(settings.studyLanguage)} value={settings.enFontSize} display={`${fmtNum(settings.enFontSize)}px`}
           lim={SETTINGS_LIMITS.enFontSize} disabled={off} onChange={(v) => update({ enFontSize: v })} />
-        <ColorField label={P.enColor} value={settings.enColor} colors={COLORS} disabled={off} onChange={(c) => update({ enColor: c })} />
+        <ColorField label={P.enColor(settings.studyLanguage)} value={settings.enColor} colors={COLORS} disabled={off} onChange={(c) => update({ enColor: c })} />
         <Slider label={P.arSize} value={settings.arFontSize} display={`${settings.arFontSize}px`}
           lim={SETTINGS_LIMITS.arFontSize} disabled={off || !settings.showArabic} onChange={(v) => update({ arFontSize: v })} />
         <ColorField label={P.arColor} value={settings.arColor} colors={AR_COLORS} disabled={off || !settings.showArabic} onChange={(c) => update({ arColor: c })} />
@@ -236,7 +249,7 @@ function App() {
 
       <section>
         <h2>{P.wordColors}</h2>
-        <Toggle label={P.statusColors} hint={P.statusColorsHint} checked={settings.statusColors} disabled={off}
+        <Toggle label={P.statusColors} hint={P.statusColorsHint(settings.studyLanguage)} checked={settings.statusColors} disabled={off}
           onChange={(v) => update({ statusColors: v })} />
         <ColorField label={P.colorOf(statusLabel('learning'))} value={settings.learningColor} colors={LEARNING_COLORS}
           disabled={off || !settings.statusColors} onChange={(c) => update({ learningColor: c })} preview={statusLabel('learning')} />
@@ -246,7 +259,7 @@ function App() {
           disabled={off || !settings.statusColors} onChange={(c) => update({ ignoredColor: c })} preview={statusLabel('ignored')} />
       </section>
 
-      <VocabButtons />
+      <VocabButtons lang={settings.studyLanguage} />
       <label className="lang-row">
         <span>{t().language.label}</span>
         <select value={settings.uiLanguage} onChange={(e) => update({ uiLanguage: e.target.value as Lang })}>

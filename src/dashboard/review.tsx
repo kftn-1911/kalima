@@ -1,22 +1,25 @@
 /**
- * Review session: English first → reveal Arabic → Remembered / Forgot.
+ * Review session (one language at a time): the word first → reveal Arabic → Remembered / Forgot.
  * Forgotten words come back later in the same session until you remember them.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  DEFAULT_REVIEW_PREFS, getAllReviews, loadReviewPrefs, newIntroducedToday, recordReview, saveReviewPrefs, summarize, type ReviewPrefs,
+  DEFAULT_REVIEW_PREFS, getAllReviews, loadReviewPrefs, newIntroducedToday, recordReview, reviewsIn, saveReviewPrefs, summarize, wordsIn, type ReviewPrefs,
 } from '../shared/reviews';
 import { speak } from '../shared/speech';
 import { buildQueue, type ReviewResult } from '../shared/srs';
 import { contextUrl, getAllWords, setStatus, statusLabel, type VocabWord } from '../shared/vocab';
 import { fmtNum, isRtl, t } from '../shared/i18n';
+import type { StudyLang } from '../shared/languages';
 import { formatTime } from './model';
 import { Highlighted, isTyping, SpeakButton } from './ui';
 
 interface Plan { due: number; fresh: number; queue: VocabWord[]; newDoneToday: number; newWaiting: number; dueTomorrow: number }
 
-async function makePlan(prefs: ReviewPrefs, now = Date.now()): Promise<Plan> {
-  const [words, reviews] = await Promise.all([getAllWords(), getAllReviews()]);
+async function makePlan(prefs: ReviewPrefs, lang: StudyLang, now = Date.now()): Promise<Plan> {
+  const [allWords, allReviews] = await Promise.all([getAllWords(), getAllReviews()]);
+  const words = wordsIn(allWords, lang);
+  const reviews = reviewsIn(allReviews, lang);
   const newDoneToday = newIntroducedToday(reviews, now);
   const queue = buildQueue(words, now, { newPerDay: prefs.newPerDay, newDoneToday });
   const sum = summarize(reviews, words, now);
@@ -29,15 +32,15 @@ async function makePlan(prefs: ReviewPrefs, now = Date.now()): Promise<Plan> {
   };
 }
 
-export function ReviewView({ onExit, onChanged }: { onExit: () => void; onChanged: () => void }) {
+export function ReviewView({ lang, onExit, onChanged }: { lang: StudyLang; onExit: () => void; onChanged: () => void }) {
   const [prefs, setPrefs] = useState<ReviewPrefs | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [session, setSession] = useState<VocabWord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async (p: ReviewPrefs) => {
-    try { setPlan(await makePlan(p)); } catch (e) { setError(String(e)); }
-  }, []);
+    try { setPlan(await makePlan(p, lang)); } catch (e) { setError(String(e)); }
+  }, [lang]);
   useEffect(() => { loadReviewPrefs().then((p) => { setPrefs(p); void refresh(p); }); }, [refresh]);
 
   const updatePrefs = (patch: Partial<ReviewPrefs>) => {
@@ -51,7 +54,7 @@ export function ReviewView({ onExit, onChanged }: { onExit: () => void; onChange
   if (!prefs || !plan) return <div className="muted pad">{t().loading}</div>;
 
   if (session) {
-    return <Session queue={session} prefs={prefs} onChanged={onChanged}
+    return <Session queue={session} prefs={prefs} lang={lang} onChanged={onChanged}
       onDone={() => { setSession(null); void refresh(prefs); }} onExit={onExit} />;
   }
 
@@ -88,8 +91,8 @@ export function ReviewView({ onExit, onChanged }: { onExit: () => void; onChange
   );
 }
 
-function Session({ queue: initial, prefs, onDone, onExit, onChanged }: {
-  queue: VocabWord[]; prefs: ReviewPrefs; onDone: () => void; onExit: () => void; onChanged: () => void;
+function Session({ queue: initial, prefs, lang, onDone, onExit, onChanged }: {
+  queue: VocabWord[]; prefs: ReviewPrefs; lang: StudyLang; onDone: () => void; onExit: () => void; onChanged: () => void;
 }) {
   const [queue, setQueue] = useState(initial);
   const [revealed, setRevealed] = useState(false);
@@ -103,8 +106,8 @@ function Session({ queue: initial, prefs, onDone, onExit, onChanged }: {
   // Pronounce each new card once (if enabled).
   useEffect(() => {
     const key = word ? `${word.id}:${queue.length}` : null;
-    if (word && prefs.speakWord && spoken.current !== key) { spoken.current = key; speak(word.word); }
-  }, [word, queue.length, prefs.speakWord]);
+    if (word && prefs.speakWord && spoken.current !== key) { spoken.current = key; speak(word.word, lang); }
+  }, [word, queue.length, prefs.speakWord, lang]);
 
   const answer = useCallback(async (result: ReviewResult) => {
     if (!word || !revealed || busy) return;
@@ -200,10 +203,10 @@ function Session({ queue: initial, prefs, onDone, onExit, onChanged }: {
           {isNewWord ? <span className="tag new">{R.tagNew}</span> : word.srs!.lapses > 0 && <span className="tag lapse">{R.tagForgotten(word.srs!.lapses)}</span>}
           {word.encounters > 0 && <span className="tag">{R.tagSeen(word.encounters)}</span>}
         </div>
-        <div className="flash-word" dir="ltr" lang="en">{word.word}<SpeakButton text={word.word} big /></div>
+        <div className="flash-word" dir="ltr" lang={lang}>{word.word}<SpeakButton text={word.word} lang={lang} big /></div>
         {ctx && (
           <div className="flash-ctx">
-            <div className="ctx-en" dir="ltr" lang="en"><Highlighted sentence={ctx.sentence} wordId={word.id} /></div>
+            <div className="ctx-en" dir="ltr" lang={lang}><Highlighted sentence={ctx.sentence} wordId={word.id} lang={lang} /></div>
             <a className="ctx-video" href={contextUrl(ctx)} target="_blank" rel="noreferrer" dir="auto">▶ {ctx.videoTitle || ctx.videoId} · {formatTime(ctx.timeSec)}</a>
           </div>
         )}

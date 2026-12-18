@@ -1,6 +1,7 @@
 /** Daily statistics: headline numbers and a 14-day chart of review answers. */
 import { useEffect, useRef, useState } from 'react';
-import { dailyStats, getAllReviews, summarize, type DayStat, type Summary } from '../shared/reviews';
+import { dailyStats, getAllReviews, reviewsIn, summarize, type DayStat, type Summary } from '../shared/reviews';
+import type { StudyLang } from '../shared/languages';
 import type { VocabWord } from '../shared/vocab';
 import { fmtDate, fmtNum, isRtl, t } from '../shared/i18n';
 
@@ -11,16 +12,17 @@ const DAYS = 14;
 
 const fmtDay = (ts: number, long = false) => fmtDate(ts, long ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: 'numeric', month: 'short' });
 
-export function StatsView({ words, version, onReview }: { words: VocabWord[]; version: number; onReview: () => void }) {
+/** Statistics of one language: `words` are already that language's words. */
+export function StatsView({ words, lang, version, onReview }: { words: VocabWord[]; lang: StudyLang; version: number; onReview: () => void }) {
   const [data, setData] = useState<{ sum: Summary; days: DayStat[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const now = Date.now();
-    getAllReviews().then(
+    getAllReviews().then((all) => reviewsIn(all, lang)).then(
       (reviews) => setData({ sum: summarize(reviews, words, now), days: dailyStats(reviews, words, now, DAYS) }),
       (e) => setError(String(e)),
     );
-  }, [words, version]);
+  }, [words, lang, version]);
 
   const S = t().stats;
   if (error) return <div className="error-box">{S.loadError(error)}</div>;

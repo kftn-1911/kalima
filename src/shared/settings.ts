@@ -3,10 +3,16 @@
  * Stored as a flat object so new defaults merge cleanly when future versions add settings.
  */
 import { DEFAULT_LANG, LANGS, type Lang } from './i18n';
+import { DEFAULT_STUDY_LANG, isStudyLang, type StudyLang } from './languages';
 
 export interface Settings {
-  /** Language of Kalima's own interface (menus, buttons, messages). Learning content stays English. */
+  /** Language of Kalima's own interface (menus, buttons, messages). */
   uiLanguage: Lang;
+  /**
+   * The language you are learning: its YouTube captions are shown and translated to Arabic, and words you
+   * save go to that language's own list. (The "en…" settings below style this line whatever its language.)
+   */
+  studyLanguage: StudyLang;
   /** Master switch for the whole YouTube overlay. */
   enabled: boolean;
   showEnglish: boolean;
@@ -32,6 +38,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   uiLanguage: DEFAULT_LANG,
+  studyLanguage: DEFAULT_STUDY_LANG,
   enabled: true,
   showEnglish: true,
   hideNativeCaptions: true,
@@ -73,6 +80,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     if (!/^#[0-9a-f]{6}$/i.test(out[key])) out[key] = DEFAULT_SETTINGS[key];
   }
   if (!LANGS.includes(out.uiLanguage)) out.uiLanguage = DEFAULT_SETTINGS.uiLanguage;
+  if (!isStudyLang(out.studyLanguage)) out.studyLanguage = DEFAULT_SETTINGS.studyLanguage;
   return out;
 }
 

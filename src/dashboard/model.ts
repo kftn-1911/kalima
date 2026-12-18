@@ -2,6 +2,7 @@
 import { dueSortKey } from '../shared/srs';
 import type { VocabWord, WordStatus } from '../shared/vocab';
 import { fmtDate, t } from '../shared/i18n';
+import type { StudyLang } from '../shared/languages';
 
 export type SortKey = 'newest' | 'oldest' | 'frequent' | 'due' | 'alpha';
 export const SORT_KEYS: SortKey[] = ['newest', 'oldest', 'frequent', 'due', 'alpha'];
@@ -80,11 +81,23 @@ export function countByStatus(words: VocabWord[]): Record<WordStatus | 'all', nu
   return c;
 }
 
-/** Splits a sentence so the given word (case-insensitive, whole word) can be highlighted. */
-export function splitForHighlight(sentence: string, wordId: string): { text: string; hit: boolean }[] {
-  if (!wordId) return [{ text: sentence, hit: false }];
-  const esc = wordId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]");
-  const re = new RegExp(`(?<![A-Za-z'’])(${esc})(?![A-Za-z])`, 'gi');
+// Scripts that separate words with spaces: there the match must be a whole word.
+const SPACED = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{M}'’-]+$/u;
+
+/**
+ * Splits a sentence so the given word (case-insensitive, whole word) can be highlighted.
+ * `word` is the plain word (no language prefix). Japanese, Chinese and Korean words are matched anywhere
+ * in the sentence (no spaces between words, Korean particles attach to the word).
+ */
+export function splitForHighlight(sentence: string, word: string, lang: StudyLang = 'en'): { text: string; hit: boolean }[] {
+  if (!word) return [{ text: sentence, hit: false }];
+  const esc = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]");
+  const re = lang === 'en'
+    ? new RegExp(`(?<![A-Za-z'’])(${esc})(?![A-Za-z])`, 'gi')
+    : SPACED.test(word)
+      // An apostrophe may come before the word (French / Italian elision: l'été).
+      ? new RegExp(`(?<![\\p{L}\\p{M}])(${esc})(?![\\p{L}\\p{M}])`, 'giu')
+      : new RegExp(`(${esc})`, 'giu');
   const parts: { text: string; hit: boolean }[] = [];
   let last = 0;
   for (const m of sentence.matchAll(re)) {

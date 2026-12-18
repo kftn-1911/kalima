@@ -81,3 +81,8 @@ html[lang=ar] body { line-height: 1.6; }
 
 /* status color rows show the status name in its own color */
 .color-preview { font-weight: 700; }
+
+.study { padding-bottom: 4px; }
+.study-row { color: inherit; font-weight: 600; }
+.study-row select { font-weight: 600; min-width: 130px; }
+.study .hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }

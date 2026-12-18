@@ -6,6 +6,7 @@
 import { dbDeleteMany, dbGet, dbGetAll, dbPutRecords, dbUpdateRecords, openDb, promisify, STORES } from './db';
 import { sanitizeSrs, type ReviewResult, type SrsState } from './srs';
 import { t } from './i18n';
+import { isStudyLang, langOfId, wordKey, type StudyLang } from './languages';
 
 export type WordStatus = 'learning' | 'known' | 'ignored';
 export const WORD_STATUSES: WordStatus[] = ['learning', 'known', 'ignored'];
@@ -24,8 +25,13 @@ export interface WordContext {
 }
 
 export interface VocabWord {
-  /** Normalized word (lower-case, straight apostrophes): the record key. */
+  /**
+   * The record key: the normalized word (lower-case, straight apostrophes) for English,
+   * "<language>:<word>" for other languages (see shared/languages.ts).
+   */
   id: string;
+  /** Language the word belongs to. Absent on English words saved before languages existed. */
+  lang?: StudyLang;
   /** The word as first saved (e.g. "Tuesday"). */
   word: string;
   /** Arabic translation (Google Translate, editable). */
@@ -57,6 +63,9 @@ export interface ReviewRecord {
 
 export const MAX_CONTEXTS = 10;
 export const VOCAB_VERSION_STORAGE_KEY = 'vocabVersion';
+
+/** Language of a saved word (English for words saved before languages existed). */
+export const wordLang = (w: Pick<VocabWord, 'lang'>): StudyLang => w.lang ?? 'en';
 
 export const normalizeWordId = (w: string) => w.replace(/[’‘]/g, "'").trim().toLowerCase();
 export const contextUrl = (c: Pick<WordContext, 'videoId' | 'timeSec'>) =>
@@ -92,6 +101,8 @@ function addContext(contexts: WordContext[], ctx: WordContext): WordContext[] {
 
 export interface SaveWordInput {
   word: string;
+  /** Language of the word; English when absent. */
+  lang?: StudyLang;
   translation: string;
   status: WordStatus;
   context?: Omit<WordContext, 'addedAt'>;
@@ -99,7 +110,8 @@ export interface SaveWordInput {
 
 /** Creates the word, or updates status / adds the new context if it is already saved. */
 export async function saveWord(input: SaveWordInput, now = Date.now()): Promise<VocabWord> {
-  const id = normalizeWordId(input.word);
+  const lang = input.lang ?? 'en';
+  const id = wordKey(input.word, lang);
   if (!id) throw new Error('Empty word');
   const ctx = input.context ? { ...input.context, sentence: input.context.sentence.trim(), addedAt: now } : null;
   const [saved] = await dbUpdateRecords<VocabWord>(STORES.words, [id], (cur) => {
@@ -114,6 +126,7 @@ export async function saveWord(input: SaveWordInput, now = Date.now()): Promise<
     }
     return {
       id,
+      ...(lang !== 'en' ? { lang } : {}),
       word: input.word.trim(),
       translation: input.translation.trim(),
       status: input.status,
@@ -184,7 +197,7 @@ export function buildExport(words: VocabWord[], reviews: ReviewRecord[] = [], no
 export function sanitizeReview(raw: unknown): ReviewRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  const wordId = normalizeWordId(str(r.wordId, 100));
+  const wordId = normalizeWordId(str(r.wordId, 104));
   if (!wordId || (r.result !== 'remembered' && r.result !== 'forgot')) return null;
   const at = num(r.at, NaN);
   if (!Number.isFinite(at)) return null;
@@ -199,7 +212,10 @@ export function sanitizeWord(raw: unknown): VocabWord | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   const word = str(r.word, 100).trim();
-  const id = normalizeWordId(str(r.id, 100) || word);
+  const rawId = str(r.id, 104);
+  // Language: stated, or read from the id prefix; English for old backups.
+  const lang: StudyLang = isStudyLang(r.lang) ? r.lang : rawId ? langOfId(normalizeWordId(rawId)) : 'en';
+  const id = rawId && langOfId(normalizeWordId(rawId)) === lang ? normalizeWordId(rawId) : wordKey(word, lang);
   if (!id || !word) return null;
   const status = WORD_STATUSES.includes(r.status as WordStatus) ? (r.status as WordStatus) : 'learning';
   const contexts = (Array.isArray(r.contexts) ? r.contexts : [])
@@ -223,6 +239,7 @@ export function sanitizeWord(raw: unknown): VocabWord | null {
   const addedAt = num(r.addedAt, Date.now());
   return {
     id, word, status, contexts,
+    ...(lang !== 'en' ? { lang } : {}),
     translation: str(r.translation, 500).trim(),
     addedAt,
     updatedAt: num(r.updatedAt, addedAt),
@@ -294,11 +311,11 @@ export function toCsv(words: VocabWord[]): string {
     const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
     return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
-  const header = ['word', 'arabic', 'status', 'context', 'video', 'url', 'added', 'encounters'];
+  const header = ['word', 'arabic', 'status', 'context', 'video', 'url', 'added', 'encounters', 'language'];
   const rows = words.map((w) => {
     const c = w.contexts[0];
     return [w.word, w.translation, statusLabel(w.status), c?.sentence ?? '', c?.videoTitle ?? '', c ? contextUrl(c) : '',
-      new Date(w.addedAt).toISOString().slice(0, 10), w.encounters].map(esc).join(',');
+      new Date(w.addedAt).toISOString().slice(0, 10), w.encounters, w.lang ?? 'en'].map(esc).join(',');
   });
   return '﻿' + [header.join(','), ...rows].join('\r\n');
 }

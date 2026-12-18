@@ -3,12 +3,12 @@ import { createRoot } from 'react-dom/client';
 import type { DefineResult } from '../background/dictionary';
 import { speak } from '../shared/speech';
 import {
-  getAllReviews, getReviewsForWord, importReviews, loadReviewPrefs, newIntroducedToday, DEFAULT_REVIEW_PREFS, type ReviewPrefs,
+  getAllReviews, getReviewsForWord, importReviews, loadReviewPrefs, newIntroducedToday, reviewsIn, wordsIn, DEFAULT_REVIEW_PREFS, type ReviewPrefs,
 } from '../shared/reviews';
 import { buildQueue, describeDue } from '../shared/srs';
 import {
   buildExport, contextUrl, deleteWords, getAllWords, importWords, parseImport, setStatus, statusLabel, toCsv, type ReviewRecord,
-  updateTranslation, VOCAB_VERSION_STORAGE_KEY, WORD_STATUSES, type VocabWord, type WordStatus,
+  updateTranslation, VOCAB_VERSION_STORAGE_KEY, WORD_STATUSES, wordLang, type VocabWord, type WordStatus,
 } from '../shared/vocab';
 import {
   countByStatus, filterWords, formatTime, frequency, groupByDate, SORT_KEYS, sortLabel, sortWords,
@@ -19,6 +19,7 @@ import { StatsView } from './stats';
 import { download, Highlighted, SpeakButton } from './ui';
 import { loadSettings, onSettingsChanged } from '../shared/settings';
 import { applyToDocument, fmtDate, fmtDateTime, fmtNum, fmtTime, posLabel, setLang, t, type Lang } from '../shared/i18n';
+import { bareWord, langOfId, STUDY_LANGS, type StudyLang } from '../shared/languages';
 
 const PAGE = 200;
 
@@ -61,7 +62,7 @@ function DictionaryPanel({ word, onClose, onChanged, notify }: {
     setDef(null);
     setEditing(false);
     setDraft(word.translation);
-    chrome.runtime.sendMessage({ type: 'kalima:define', word: word.id })
+    chrome.runtime.sendMessage({ type: 'kalima:define', word: bareWord(word.id), lang: wordLang(word) })
       .then((r: DefineResult) => alive && setDef(r))
       .catch(() => alive && setDef({ ok: false, message: t().panel.workerError }));
     return () => { alive = false; };
@@ -87,11 +88,11 @@ function DictionaryPanel({ word, onClose, onChanged, notify }: {
     <aside className="panel" aria-label={L.dictionary(word.word)}>
       <div className="panel-head">
         <div>
-          <h2 className="panel-word" dir="ltr" lang="en">{word.word}</h2>
+          <h2 className="panel-word" dir="ltr" lang={wordLang(word)}>{word.word}</h2>
           {entry?.phonetic && <div className="phonetic" dir="ltr">{entry.phonetic}</div>}
         </div>
         <div className="panel-tools">
-          <button className="icon-btn big" title={L.speak} onClick={() => speak(word.word)}>🔊</button>
+          <button className="icon-btn big" title={L.speak} onClick={() => speak(word.word, wordLang(word))}>🔊</button>
           {entry?.audioUrl && (
             <button className="icon-btn big" title={L.play} onClick={() => {
               audio.current?.pause();
@@ -133,7 +134,7 @@ function DictionaryPanel({ word, onClose, onChanged, notify }: {
         <h3>{L.dictTitle}</h3>
         {!def && <div className="muted">{L.loadingDefs}</div>}
         {def && !def.ok && <div className="error-box">{def.message}</div>}
-        {def?.ok && !entry && <div className="muted">{L.noEntry(word.word)}</div>}
+        {def?.ok && !entry && <div className="muted">{def.unsupported ? t().card.noDictionary : L.noEntry(word.word)}</div>}
         {entry?.meanings.map((m) => (
           <div className="meaning" key={m.partOfSpeech}>
             <div className="pos-tag">{posLabel(m.partOfSpeech) !== m.partOfSpeech ? `${posLabel(m.partOfSpeech)} · ` : ''}<span lang="en">{m.partOfSpeech}</span></div>
@@ -182,7 +183,7 @@ function DictionaryPanel({ word, onClose, onChanged, notify }: {
         {word.contexts.length === 0 && <div className="muted">{L.noContext}</div>}
         {word.contexts.map((c, i) => (
           <div className="context" key={i}>
-            <div className="ctx-en" dir="ltr" lang="en"><Highlighted sentence={c.sentence} wordId={word.id} /></div>
+            <div className="ctx-en" dir="ltr" lang={wordLang(word)}><Highlighted sentence={c.sentence} wordId={word.id} lang={wordLang(word)} /></div>
             {c.sentenceAr && <div className="ctx-ar" dir="rtl" lang="ar">{c.sentenceAr}</div>}
             <a className="ctx-video" href={contextUrl(c)} target="_blank" rel="noreferrer" dir="auto">
               ▶ {c.videoTitle || c.videoId} · {formatTime(c.timeSec)}
@@ -198,8 +199,10 @@ function DictionaryPanel({ word, onClose, onChanged, notify }: {
 
 // ------------------------------------------------------------------ main page
 
-function App() {
+function App({ studyLanguage }: { studyLanguage: StudyLang }) {
   const [words, setWords] = useState<VocabWord[] | null>(null);
+  // Each language has its own list, review and statistics. Opening a word link shows that word's language.
+  const [lang, setLangView] = useState<StudyLang>(() => { const w = readHash().word; return w ? langOfId(w) : studyLanguage; });
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>({ query: '', status: 'all', videoId: 'all', sort: 'newest' });
   const [grouped, setGrouped] = useState(true);
@@ -228,7 +231,7 @@ function App() {
     return () => chrome.storage.onChanged.removeListener(l);
   }, [load]);
   useEffect(() => {
-    const onHash = () => { const h = readHash(); setView(h.view); setOpenId(h.word); };
+    const onHash = () => { const h = readHash(); setView(h.view); setOpenId(h.word); if (h.word) setLangView(langOfId(h.word)); };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -245,7 +248,16 @@ function App() {
     return () => window.removeEventListener('unhandledrejection', onFail);
   }, []);
 
-  const all = words ?? [];
+  const everything = words ?? [];
+  const all = useMemo(() => wordsIn(everything, lang), [everything, lang]);
+  const langReviews = useMemo(() => reviewsIn(reviews, lang), [reviews, lang]);
+  // Languages with saved words, plus the one being learned and the one shown.
+  const langCounts = useMemo(() => {
+    const c = new Map<StudyLang, number>();
+    for (const w of everything) c.set(wordLang(w), (c.get(wordLang(w)) ?? 0) + 1);
+    return STUDY_LANGS.filter((l) => c.has(l) || l === studyLanguage || l === lang).map((l) => ({ lang: l, count: c.get(l) ?? 0 }));
+  }, [everything, studyLanguage, lang]);
+  const switchLang = (l: StudyLang) => { setLangView(l); setSelected(new Set()); setFilters((f) => ({ ...f, videoId: 'all' })); setLimit(PAGE); if (openId) openPanel(null); };
   const counts = useMemo(() => countByStatus(all), [all]);
   const sources = useMemo(() => videoSources(all), [all]);
   const visible = useMemo(() => sortWords(filterWords(all, filters), filters.sort), [all, filters]);
@@ -266,8 +278,8 @@ function App() {
   };
   const reviewCount = useMemo(() => {
     const now = Date.now();
-    return buildQueue(all, now, { newPerDay: prefs.newPerDay, newDoneToday: newIntroducedToday(reviews, now) }).length;
-  }, [all, reviews, prefs]);
+    return buildQueue(all, now, { newPerDay: prefs.newPerDay, newDoneToday: newIntroducedToday(langReviews, now) }).length;
+  }, [all, langReviews, prefs]);
   const D = t().dash;
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const allShownSelected = shown.length > 0 && shown.every((w) => selected.has(w.id));
@@ -289,8 +301,9 @@ function App() {
 
   const stamp = () => new Date().toISOString().slice(0, 10);
   const exportJson = () => {
-    download(`kalima-vocabulary-${stamp()}.json`, JSON.stringify(buildExport(all, reviews), null, 2), 'application/json');
-    setToast(D.exported(all.length, reviews.length));
+    // The backup holds every language.
+    download(`kalima-vocabulary-${stamp()}.json`, JSON.stringify(buildExport(everything, reviews), null, 2), 'application/json');
+    setToast(D.exported(everything.length, reviews.length));
   };
   const exportCsv = () => download(`kalima-vocabulary-${stamp()}.csv`, toCsv(visible), 'text/csv;charset=utf-8');
   const importFile = async (file: File) => {
@@ -315,6 +328,7 @@ function App() {
   let body: ReactNode;
   if (error) body = <div className="error-box">{D.dbError(error)}</div>;
   else if (!words) body = <div className="muted pad">{t().loading}</div>;
+  else if (everything.length > 0 && all.length === 0) body = <div className="muted pad">{D.noLangWords(lang)}</div>;
   else if (all.length === 0) {
     body = (
       <div className="empty">
@@ -346,11 +360,11 @@ function App() {
                   <span role="cell" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" aria-label={D.select(w.word)} checked={selected.has(w.id)} onChange={() => toggle(w.id)} />
                   </span>
-                  <span role="cell" className="cell-word" dir="ltr"><SpeakButton text={w.word} /><b lang="en">{w.word}</b></span>
+                  <span role="cell" className="cell-word" dir="ltr"><SpeakButton text={w.word} lang={lang} /><b lang={lang}>{w.word}</b></span>
                   <span role="cell" className="cell-ar" dir="rtl" lang="ar">{w.translation}</span>
                   <span role="cell" className="cell-ctx">
                     {c ? <>
-                      <span className="ctx-line" dir="ltr" lang="en"><Highlighted sentence={c.sentence} wordId={w.id} /></span>
+                      <span className="ctx-line" dir="ltr" lang={lang}><Highlighted sentence={c.sentence} wordId={w.id} lang={lang} /></span>
                       <a className="ctx-video" href={contextUrl(c)} target="_blank" rel="noreferrer" dir="auto" onClick={(e) => e.stopPropagation()}>
                         ▶ {c.videoTitle || c.videoId}
                       </a>
@@ -385,6 +399,11 @@ function App() {
             </button>
             <button role="tab" aria-selected={view === 'stats'} className={view === 'stats' ? 'on' : ''} onClick={() => go('stats')}>{D.stats}</button>
           </nav>
+          {langCounts.length > 1 && (
+            <select className="lang-select" value={lang} aria-label={D.language} onChange={(e) => switchLang(e.target.value as StudyLang)}>
+              {langCounts.map((l) => <option key={l.lang} value={l.lang}>{D.langOption(l.lang, l.count)}</option>)}
+            </select>
+          )}
           {view === 'words'
             ? <input className="search" type="search" placeholder={D.search} value={filters.query}
               onChange={(e) => setF({ query: e.target.value })} aria-label={D.searchLabel} />
@@ -392,14 +411,14 @@ function App() {
           <div className="top-actions">
             <button className="btn ghost" onClick={() => fileInput.current?.click()}>{D.import}</button>
             <button className="btn ghost" onClick={exportCsv} disabled={!visible.length} title={D.exportCsvTitle}>{D.exportCsv}</button>
-            <button className="btn" onClick={exportJson} disabled={!all.length} title={D.backupTitle}>{D.backup}</button>
+            <button className="btn" onClick={exportJson} disabled={!everything.length} title={D.backupTitle}>{D.backup}</button>
             <input ref={fileInput} type="file" accept="application/json,.json" hidden
               onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ''; }} />
           </div>
         </header>
 
-        {view === 'review' && <ReviewView onExit={() => go('words')} onChanged={load} />}
-        {view === 'stats' && <StatsView words={all} version={version} onReview={() => go('review')} />}
+        {view === 'review' && <ReviewView key={lang} lang={lang} onExit={() => go('words')} onChanged={load} />}
+        {view === 'stats' && <StatsView words={all} lang={lang} version={version} onReview={() => go('review')} />}
         {view === 'words' && <>
         <section className="stats">
           {statCard('all', D.total)}
@@ -442,12 +461,13 @@ function App() {
 
 function Root() {
   const [lang, setLangState] = useState<Lang | null>(null);
+  const [study, setStudy] = useState<StudyLang>('en');
   useEffect(() => {
-    const apply = (l: Lang) => { setLang(l); applyToDocument(); document.title = `${t().brand} — ${t().dash.title}`; setLangState(l); };
-    loadSettings().then((s) => apply(s.uiLanguage));
-    return onSettingsChanged((s) => apply(s.uiLanguage));
+    const apply = (l: Lang, s: StudyLang) => { setLang(l); applyToDocument(); document.title = `${t().brand} — ${t().dash.title}`; setLangState(l); setStudy(s); };
+    loadSettings().then((s) => apply(s.uiLanguage, s.studyLanguage));
+    return onSettingsChanged((s) => apply(s.uiLanguage, s.studyLanguage));
   }, []);
-  return lang ? <App key={lang} /> : null;
+  return lang ? <App key={lang} studyLanguage={study} /> : null;
 }
 
 createRoot(document.getElementById('root')!).render(<Root />);

@@ -61,11 +61,20 @@ page.on('console', (m) => {
 // clicks, navigation) is still exercised for real. Videos where this happened are listed at the end.
 const realCaptions = new Set();
 const syntheticCaptions = new Set();
-function fixtureJson3(asr) {
+// Synthetic lines in other studied languages (used only if YouTube sends an empty caption body).
+const FIXTURE_LINES = {
+  fr: (i) => `Ligne ${i} : j'apprends le français à l'école.`,
+  es: (i) => `Línea ${i}: aprendo español en la escuela.`,
+  de: (i) => `Zeile ${i}: ich lerne Deutsch in der Schule.`,
+};
+function fixtureJson3(asr, lang = 'en') {
   const events = [];
+  const other = FIXTURE_LINES[(lang ?? 'en').split('-')[0]];
   for (let i = 0; i < 450; i++) {
     const start = i * 2000;
-    if (asr) {
+    if (other) {
+      events.push({ tStartMs: start, dDurationMs: 1900, segs: [{ utf8: other(i) }] });
+    } else if (asr) {
       const words = ['this', 'is', 'test', 'line', String(i), 'about', 'learning', 'English'];
       events.push({ tStartMs: start, dDurationMs: 1900, wWinId: 1, segs: words.map((w, k) => (k ? { utf8: ` ${w}`, tOffsetMs: k * 200 } : { utf8: w })) });
     } else {
@@ -86,7 +95,7 @@ await ctx.route('**/api/timedtext**', async (route) => {
   }
   syntheticCaptions.add(u.searchParams.get('v'));
   console.log(`   net timedtext EMPTY from YouTube (status ${res?.status() ?? 'error'}) -> synthetic  ${tag}`);
-  return route.fulfill({ status: 200, contentType: 'application/json; charset=UTF-8', body: fixtureJson3(u.searchParams.get('kind') === 'asr') });
+  return route.fulfill({ status: 200, contentType: 'application/json; charset=UTF-8', body: fixtureJson3(u.searchParams.get('kind') === 'asr', u.searchParams.get('lang')) });
 });
 page.on('pageerror', (e) => { if (String(e.stack).includes('chrome-extension://')) console.log('   page exception:', e.message); });
 
@@ -487,6 +496,104 @@ const wordClass = (w) => page.evaluate((w) => {
   return s ? s.className : null;
 }, w);
 const paused = () => page.evaluate(() => document.querySelector('#movie_player video').paused);
+
+// ---- Languages: study another language; its words are kept apart from English ----------------
+async function testLanguages(id) {
+  console.log('\n=== Study languages ===');
+  googleMode = 'ok';
+  const NAMES = { fr: 'French', es: 'Spanish', de: 'German', it: 'Italian', pt: 'Portuguese', tr: 'Turkish', ru: 'Russian', ja: 'Japanese', ko: 'Korean', zh: 'Chinese' };
+  const settingsPage = await ctx.newPage();
+  await settingsPage.goto(`${EXT}/popup.html`);
+  await settingsPage.waitForSelector('main');
+  const setStudy = (l) => settingsPage.evaluate(async (l) => {
+    const cur = (await chrome.storage.local.get('settings')).settings ?? {};
+    await chrome.storage.local.set({ settings: { ...cur, uiLanguage: 'en', enabled: true, showArabic: true, studyLanguage: l } });
+  }, l);
+  await setStudy('en');
+  await page.bringToFront();
+  await page.goto(`https://www.youtube.com/watch?v=${id}`, { waitUntil: 'domcontentloaded' });
+  await dismissConsent();
+  await waitForText(40000);
+  const codes = await page.evaluate(() => (document.getElementById('movie_player')?.getPlayerResponse?.()?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? []).map((t) => t.languageCode));
+  console.log('   caption languages of this video:', codes.join(' '));
+  const has = (l) => codes.some((c) => c.split('-')[0] === l);
+  const L = ['fr', 'es', 'de', 'it', 'pt', 'ru', 'tr', 'ja', 'ko', 'zh'].find(has);
+  const M = Object.keys(NAMES).find((l) => !has(l));
+  if (!L) { check('the test video has captions in another language', false, codes.join(' ')); return; }
+
+  // 1. Choosing the language loads its subtitles in place of English, translated from that language.
+  const freeBefore = freeCalls.length, cloudBefore = googleCalls.length;
+  await setStudy(L);
+  const shown = await waitFor(async () => {
+    const o = await page.evaluate(() => { const l = document.getElementById('kalima-overlay-host')?.shadowRoot?.querySelector('.line.en'); return l && !l.hidden && l.textContent ? { lang: l.lang, text: l.textContent, words: l.querySelectorAll('.w').length } : null; });
+    return o?.lang === L && o.words ? o : null;
+  }, 40000);
+  check(`choosing ${NAMES[L]} shows the video's ${NAMES[L]} subtitles`, !!shown, JSON.stringify(shown));
+  const ar = await waitFor(async () => { const l = await lines(); return l.ar && /[\u0600-\u06FF]/.test(l.ar) && !l.ar.endsWith('…') ? l : null; }, 20000);
+  const sources = [...freeCalls.slice(freeBefore).map((c) => new URL(c.url).searchParams.get('sl')), ...googleCalls.slice(cloudBefore).map((c) => c.body.source)];
+  check(`the ${NAMES[L]} line is translated to Arabic from ${NAMES[L]}`, !!ar && sources.length > 0 && sources.every((x) => x === L), `${ar?.ar} · sent as: ${[...new Set(sources)].join(',')}`);
+
+  // 2. A word card for that language: translation, no English dictionary, saved under the language.
+  await page.evaluate(() => document.getElementById('movie_player').pauseVideo());
+  await page.waitForTimeout(400);
+  const first = page.locator('#kalima-overlay-host .line.en .w').first();
+  const plain = await first.getAttribute('data-word');
+  await first.hover();
+  await first.click();
+  const c = await waitFor(async () => { const x = await card(); return x?.ar && x.ar !== '…' && x.def ? x : null; });
+  check(`${NAMES[L]} word card: Arabic translation, and says definitions are English-only`, !!c && /[\u0600-\u06FF]|ترجمة/.test(c.ar ?? '') && /English words only/.test(c.def ?? ''), JSON.stringify(c));
+  const before = await settingsPage.evaluate(() => chrome.runtime.sendMessage({ type: 'kalima:getWordStatuses' }));
+  await page.keyboard.press('s');
+  const key = `${L}:${plain}`;
+  const statuses = await waitFor(async () => { const s = await settingsPage.evaluate(() => chrome.runtime.sendMessage({ type: 'kalima:getWordStatuses' })); return s[key] ? s : null; });
+  check(`S saves it in the ${NAMES[L]} list (${key})`, statuses?.[key] === 'learning', JSON.stringify(statuses));
+  const englishBefore = Object.entries(before).filter(([k]) => !k.includes(':'));
+  check('English words are untouched', englishBefore.length > 0 && englishBefore.every(([k, v]) => statuses?.[k] === v), `${JSON.stringify(Object.fromEntries(englishBefore))} → ${JSON.stringify(statuses)}`);
+  const marked = await waitFor(async () => /s-learning/.test((await wordClass(plain)) ?? ''), 3000);
+  check(`the saved ${NAMES[L]} word is colored in the subtitles`, marked);
+  await page.keyboard.press('Escape');
+
+  // 3. The vocabulary page keeps the languages apart.
+  const dash = await ctx.newPage();
+  await dash.goto(`${EXT}/dashboard.html`);
+  await dash.waitForSelector('.row:not(.head)');
+  const rows = () => dash.$$eval('.row:not(.head) .cell-word b', (bs) => bs.map((b) => b.textContent.toLowerCase()));
+  const sel = await dash.$eval('.lang-select', (s) => ({ value: s.value, options: [...s.options].map((o) => o.textContent) })).catch(() => null);
+  const langRows = await rows();
+  check(`vocabulary page opens on ${NAMES[L]} with a language switcher`, sel?.value === L && sel.options.length >= 2, JSON.stringify(sel));
+  check(`the ${NAMES[L]} list holds only ${NAMES[L]} words`, langRows.includes(plain) && !langRows.includes('learning'), langRows.join(', '));
+  await dash.selectOption('.lang-select', 'en');
+  await dash.waitForTimeout(400);
+  const enRows = await rows();
+  check(`the English list does not show the ${NAMES[L]} word`, enRows.includes('learning') && !enRows.includes(plain), enRows.join(', '));
+  await dash.selectOption('.lang-select', L);
+  await dash.click('.tabs button:nth-child(2)');
+  const reviewWord = await waitFor(async () => {
+    const start = await dash.$('.start-review');
+    if (start) { await start.click(); await dash.waitForTimeout(500); }
+    return dash.$eval('.flash-word', (e) => ({ text: e.textContent, lang: e.getAttribute('lang') })).catch(() => null);
+  }, 8000);
+  check(`review of ${NAMES[L]} shows only ${NAMES[L]} words`, reviewWord?.lang === L && reviewWord.text.toLowerCase().includes(plain), JSON.stringify(reviewWord));
+  await dash.close();
+
+  // 4. A language the video has no captions in says so.
+  if (M) {
+    await setStudy(M);
+    const msg = await waitFor(async () => { const o = await overlay(); return o.status && o.status.includes(NAMES[M]) ? o.status : null; }, 30000);
+    check(`a video without ${NAMES[M]} captions says so`, msg === `No ${NAMES[M]} subtitles for this video`, msg ?? JSON.stringify(await overlay()));
+  }
+
+  // 5. Back to English: English subtitles and words as before.
+  await setStudy('en');
+  const back = await waitFor(async () => { const o = await page.evaluate(() => document.getElementById('kalima-overlay-host')?.shadowRoot?.querySelector('.line.en')?.lang); return o === 'en' ? o : null; }, 40000);
+  await page.evaluate(() => document.getElementById('movie_player').playVideo());
+  const enText = await waitForText(30000);
+  check('switching back to English restores English subtitles', back === 'en' && !!enText.text && enText.words > 0, JSON.stringify(enText));
+  await page.screenshot({ path: join(shots, 'study-language-back-to-en.png') });
+  // Leave the vocabulary as the later checks expect it (English words only).
+  await settingsPage.evaluate((k) => chrome.runtime.sendMessage({ type: 'kalima:removeWord', word: k }), key);
+  await settingsPage.close();
+}
 
 async function testVocabulary() {
   console.log('\n=== Phase 3: vocabulary ===');
@@ -942,6 +1049,7 @@ try {
   await testVocabulary();
   await testRobustness();
   await testArabic();
+  await testLanguages(videos[0]);
   await testPersistence();
   await testReview();
 } finally {
